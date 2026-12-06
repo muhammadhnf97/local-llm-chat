@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Environment
+.env
+.env.*
+
+# OS
+.DS_Store
+
+# Database (runtime data)
+server/database/*.db
+server/database/*.db-shm
+server/database/*.db-wal
+
+# Uploaded/generated images
+server/image/*
+
+# Dataset archives
+*.tar
+server/dataset/
