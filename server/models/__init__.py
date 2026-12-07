@@ -1,4 +1,4 @@
-from models.context import Context, Conversation
+from models.context import Chat, Context
 from models.traffic import Traffic
 
-__all__ = ["Conversation", "Context", "Traffic"]
+__all__ = ["Chat", "Context", "Traffic"]

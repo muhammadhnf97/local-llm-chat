@@ -1,9 +1,12 @@
+import uuid
+
 from tortoise import fields
 from tortoise.models import Model
 
 
-class Conversation(Model):
+class Chat(Model):
     id = fields.IntField(pk=True)
+    uuid = fields.UUIDField(default=uuid.uuid4, unique=True)
     title = fields.CharField(max_length=255)
     summary = fields.TextField(null=True)
     last_summarized_context_id = fields.IntField(null=True)
@@ -13,13 +16,13 @@ class Conversation(Model):
     updated_by = fields.CharField(max_length=255)
 
     class Meta:
-        table = "conversation"
+        table = "chat"
 
 
 class Context(Model):
     id = fields.IntField(pk=True)
-    conversation = fields.ForeignKeyField(
-        "models.Conversation", related_name="contexts"
+    chat = fields.ForeignKeyField(
+        "models.Chat", related_name="contexts"
     )
     question = fields.TextField()
     answer = fields.TextField()
