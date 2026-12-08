@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from core.llm import llm_response
-from core.rag import store_exchange
+from core.rag import search_exchange, store_exchange
 from models.context import Chat, Context
 
 router = APIRouter()
@@ -47,6 +47,17 @@ async def chat(body: ChatRequest):
         if row.question and row.answer:
             messages.append({"role": "user", "content": row.question})
             messages.append({"role": "assistant", "content": row.answer})
+    candidate_ids = await asyncio.to_thread(search_exchange, body.query, k=15)
+    hits = await Context.filter(id__in=candidate_ids, chat=chat)
+    hits = sorted(hits, key=lambda r: candidate_ids.index(r.id))[:3]
+
+    if hits:
+        block = "\n".join(f"Q: {r.question}\nA: {r.answer}" for r in hits)
+        messages.append({
+            "role": "system",
+            "content": f"Relevant earlier exchanges:\n{block}",
+        })
+
     messages.append({"role": "user", "content": body.query})
 
     answer = await llm_response(messages)
