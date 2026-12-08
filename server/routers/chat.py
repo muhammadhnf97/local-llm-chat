@@ -1,9 +1,11 @@
+import asyncio
 import uuid
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from core.llm import llm_response
+from core.rag import store_exchange
 from models.context import Chat, Context
 
 router = APIRouter()
@@ -49,13 +51,14 @@ async def chat(body: ChatRequest):
 
     answer = await llm_response(messages)
 
-    await Context.create(
+    ctx = await Context.create(
         chat=chat,
         question=body.query,
         answer=answer,
         created_by="user",
         updated_by="user",
     )
+    await asyncio.to_thread(store_exchange, ctx.id, body.query, answer)
 
     await maybe_compress(chat)
 
