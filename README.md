@@ -1,4 +1,4 @@
-# piclabel
+# local-llm-chat
 
 Local-first AI chat backend — FastAPI + Tortoise ORM + local LLM inference via Ollama. No cloud APIs: everything runs on your machine.
 
@@ -7,7 +7,6 @@ Local-first AI chat backend — FastAPI + Tortoise ORM + local LLM inference via
 - **Chat with persistent memory** — conversations stored in SQLite, resumed across sessions via UUID
 - **Rolling summarization** — old exchanges compress into a running summary (watermark-based), keeping context bounded without losing the gist
 - **Vector retrieval (RAG)** — every exchange is embedded with `nomic-embed-text` and stored in sqlite-vec; relevant past turns are fetched semantically at query time
-- **Traffic dataset** — seed script loads image-label records into the DB
 
 ## Stack
 
@@ -27,21 +26,16 @@ Local-first AI chat backend — FastAPI + Tortoise ORM + local LLM inference via
 server/
 ├── main.py               # app init, router registration
 ├── routers/
-│   ├── chat.py           # POST /chat — history, summary compression, RAG retrieval
-│   └── traffic.py        # GET /traffic
+│   └── chat.py           # POST /chat — history, summary compression, RAG retrieval
 ├── core/
 │   ├── llm.py            # async Ollama chat client
 │   ├── embed.py          # Ollama embedding client
 │   ├── rag.py            # store_exchange / search_exchange (vec0 read+write)
 │   └── guard.py          # input guard (stub)
 ├── models/
-│   ├── context.py        # Chat + Context models
-│   └── traffic.py        # Traffic model
-├── database/
-│   └── db.py             # DB paths, Tortoise registration, vec0 table init
-├── seed.py               # seeds traffic records from dataset lists
-├── image/                # dataset images (gitignored)
-└── dataset/              # label lists (gitignored)
+│   └── context.py        # Chat + Context models
+└── database/
+    └── db.py             # DB paths, Tortoise registration, vec0 table init
 ```
 
 ## Setup
@@ -63,7 +57,7 @@ API docs: http://localhost:8888/docs
 ### `POST /chat`
 
 ```json
-{ "query": "how many females were detected?", "chat_id": null }
+{ "query": "what did we discuss earlier?", "chat_id": null }
 ```
 
 - `chat_id` omitted/null → creates a new chat, returns its UUID
@@ -74,10 +68,6 @@ Response:
 ```json
 { "chat_id": "3d499adb-...", "answer": "..." }
 ```
-
-### `GET /traffic`
-
-Returns all traffic records.
 
 ## How memory works
 
@@ -98,14 +88,5 @@ system prompt
 
 Single SQLite file, two access patterns:
 
-- `chat`, `context`, `traffic` — Tortoise ORM models
+- `chat`, `context` — Tortoise ORM models
 - `context_vec` — sqlite-vec virtual table (raw `sqlite3` + extension), stores one 768-dim embedding per Context row (`rowid` = `context.id`)
-
-## Seeding
-
-```bash
-cd server
-uv run python seed.py
-```
-
-Reads `dataset/{train,val,test}_list.txt` and populates `traffic`.
