@@ -5,12 +5,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from core.llm import llm_response
+from core.search import search_keywords
 from core.rag import search_exchange, store_exchange
 from models.context import Chat, Context
 
 router = APIRouter()
 
-SYSTEM_PROMPT = "You are a skeptical, logical and harsh but fair assistant."
+SYSTEM_PROMPT = "Be skeptical, logical, and brutally honest. Challenge my assumptions, prioritize facts over agreement, and be harsh but fair. Avoid unnecessary repetition and get straight to the point. Talk in english."
 COMPRESS_EVERY = 10  # compress when this many unsummarized rows accumulate
 KEEP_RAW = 4         # always keep this many recent exchanges unsummarized
 
@@ -47,9 +48,11 @@ async def chat(body: ChatRequest):
         if row.question and row.answer:
             messages.append({"role": "user", "content": row.question})
             messages.append({"role": "assistant", "content": row.answer})
-    candidate_ids = await asyncio.to_thread(search_exchange, body.query, k=15)
+    vec_ids = await asyncio.to_thread(search_exchange, body.query, k=15)
+    kw_ids = await search_keywords(body.query, chat_id=chat.id, k=15)
+    candidate_ids = vec_ids + [i for i in kw_ids if i not in vec_ids]
     hits = await Context.filter(id__in=candidate_ids, chat=chat)
-    hits = sorted(hits, key=lambda r: candidate_ids.index(r.id))[:3]
+    hits = sorted(hits, key=lambda r: candidate_ids.index(r.id))[:10]
 
     if hits:
         block = "\n".join(f"Q: {r.question}\nA: {r.answer}" for r in hits)
