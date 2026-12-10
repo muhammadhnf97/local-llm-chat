@@ -87,6 +87,10 @@ READ:  embed(query) → KNN top-15 → filter chat_id in Python → top-3 → in
 - Ollama qwen2.5:7b needs ~5GB RAM → free tiers can't run it
 - Options: home server + cloudflared tunnel ($0), small VPS (slow CPU inference), GPU instance ($$$), or cloud API (kills local-first story)
 
+## The question that suddenly appear
+
+→ `docs/questions.md`
+
 ## Interview answer cheat-sheet
 
 - **RAG question**: fully covered — embeddings, semantic search, vector DB (sqlite-vec), architecture, tradeoffs (sqlite-vec vs dedicated DB, watermark vs per-turn summarization)
