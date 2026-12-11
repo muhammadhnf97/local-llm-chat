@@ -75,6 +75,6 @@ async def chat(body: ChatRequest):
     )
     await asyncio.to_thread(store_exchange, ctx.id, body.query, answer)
 
-    await maybe_compress(chat)
+    await maybe_compress(chat, COMPRESS_EVERY, KEEP_RAW)
 
     return {"chat_id": str(chat.uuid), "answer": answer}

@@ -1,4 +1,6 @@
-async def maybe_compress(chat: Chat):
+from models.context import Chat, Context
+
+async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3):
     watermark = chat.last_summarized_context_id or 0
     unsummarized = await Context.filter(
         chat=chat, id__gt=watermark
