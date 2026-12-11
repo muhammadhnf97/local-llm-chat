@@ -87,6 +87,22 @@ READ:  embed(query) → KNN top-15 → filter chat_id in Python → top-3 → in
 - Ollama qwen2.5:7b needs ~5GB RAM → free tiers can't run it
 - Options: home server + cloudflared tunnel ($0), small VPS (slow CPU inference), GPU instance ($$$), or cloud API (kills local-first story)
 
+## Concurrency in Python
+
+```
+asyncio (default):        concurrency — coroutines take turns on 1 loop thread
+asyncio.to_thread:        real OS threads from a pool (~40); GIL released
+                          during I/O waits → effectively parallel for blocking calls
+multiprocessing/workers:  TRUE parallelism — separate processes, separate
+                          GILs/interpreters → real multi-core use
+```
+
+- **Event loop = 1 thread** — all `async def` coroutines share it cooperatively; `await` suspends on I/O, loop runs next ready task
+- **GIL** — only one thread runs Python bytecode at a time; CPU-bound threads serialize regardless of core count. I/O waits release it → threads overlap
+- **to_thread vs goroutine** — same goal (run blocking work off the main path), different machinery. Go multiplexes goroutines onto OS threads in user space (M:N); Python can't on one interpreter → asyncio (cooperative) + thread pool (preemptive, GIL-limited)
+- **Workers cost** — each = full process: own interpreter, memory, app copy. No shared memory → coordination via external state (DB, queues). Our chat state already lives in SQLite → workers would stay consistent
+- **When workers matter** — CPU-bound work (image processing, big transforms). Our workload = waiting on Ollama (I/O) → asyncio + to_thread is enough; workers would add RAM for zero gain
+
 ## The question that suddenly appear
 
 → `docs/questions.md`
