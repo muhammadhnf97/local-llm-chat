@@ -4,7 +4,11 @@ from database.db import register_db
 from routers.chat import router as chat_router
 from routers.traffic import router as traffic_router
 
-app = FastAPI()
+app = FastAPI(
+    title="PicLabel API",
+    description="Local-first LLM chat backend with hybrid RAG memory",
+    version="0.1.0",
+)
 
 register_db(app)
 

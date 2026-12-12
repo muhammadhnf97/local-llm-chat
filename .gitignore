@@ -23,3 +23,8 @@ server/image/*
 # Dataset archives
 *.tar
 server/dataset/
+
+# Node / Vite
+node_modules/
+dist/
+*.local

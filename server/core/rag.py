@@ -23,3 +23,15 @@ def search_exchange(query: str, k: int = 15) -> list[int]:
             (json.dumps(vec), k),
         ).fetchall()
     return [rowid for rowid, _ in rows]
+
+
+def delete_exchanges(context_ids: list[int]):
+    if not context_ids:
+        return
+    placeholders = ",".join("?" for _ in context_ids)
+    with vec_conn() as conn:
+        conn.execute(
+            f"DELETE FROM {VEC_TABLE} WHERE rowid IN ({placeholders})",
+            context_ids,
+        )
+        conn.commit()

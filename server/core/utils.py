@@ -16,7 +16,7 @@ async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3
     old_text = "\n".join(
         f"Q: {r.question}\nA: {r.answer}" for r in to_compress
     )
-    summary = await llm_response([
+    summary, used = await llm_response([
         {
             "role": "system",
             "content": (
@@ -37,4 +37,5 @@ async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3
 
     chat.summary = summary
     chat.last_summarized_context_id = to_compress[-1].id
+    chat.tokens = (chat.tokens or 0) + used
     await chat.save()
