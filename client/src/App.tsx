@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import Sidebar from './components/Sidebar'
 import ChatPage from './pages/ChatPage'
 
@@ -29,6 +29,7 @@ function Layout() {
               path="/chat/:uuid"
               element={<ChatPage onOpenSidebar={() => setSidebarOpen(true)} />}
             />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
       </div>

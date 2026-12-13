@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "highlight.js/styles/github-dark.css";
 
 .typing-dot {
   animation: typing-blink 1.2s infinite;
@@ -18,6 +19,90 @@
   40% {
     opacity: 1;
   }
+}
+
+.thinking-fade {
+  opacity: 0;
+  animation: thinking-fade-in 0.4s ease 0.8s forwards;
+}
+@keyframes thinking-fade-in {
+  to {
+    opacity: 1;
+  }
+}
+
+.md > *:first-child {
+  margin-top: 0;
+}
+.md > *:last-child {
+  margin-bottom: 0;
+}
+.md p {
+  margin: 0.4em 0;
+}
+.md ul,
+.md ol {
+  margin: 0.4em 0;
+  padding-left: 1.4em;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li {
+  margin: 0.2em 0;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 0.7em 0 0.3em;
+  font-size: 1em;
+  font-weight: 600;
+}
+.md a {
+  color: #2563eb;
+  text-decoration: underline;
+}
+.md blockquote {
+  margin: 0.4em 0;
+  border-left: 3px solid #d4d4d8;
+  padding-left: 0.75em;
+  color: #52525b;
+}
+.md pre {
+  margin: 0.5em 0;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: #18181b;
+  padding: 0.75rem;
+  font-size: 0.8rem;
+}
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+}
+.md :not(pre) > code {
+  border-radius: 0.3rem;
+  background: #e4e4e7;
+  padding: 0.1em 0.35em;
+}
+.md table {
+  margin: 0.5em 0;
+  border-collapse: collapse;
+  font-size: 0.85em;
+}
+.md th,
+.md td {
+  border: 1px solid #d4d4d8;
+  padding: 0.3em 0.6em;
+  text-align: left;
+}
+.md hr {
+  margin: 0.6em 0;
+  border-color: #d4d4d8;
 }
 
 .chat-bg {

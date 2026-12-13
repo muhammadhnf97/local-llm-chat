@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import rehypeHighlight from 'rehype-highlight'
 import { getChatChatChatUuidGet } from '../client'
 import type { ChatDetail, Message } from '../client'
-import { ArrowUp, PanelLeft } from 'lucide-react'
+import { ArrowUp, PanelLeft, X } from 'lucide-react'
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
@@ -33,7 +36,10 @@ export default function ChatPage({
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const stickToBottom = useRef(true)
+  const smoothScroll = useRef(false)
 
   useEffect(() => {
     async function load() {
@@ -43,12 +49,17 @@ export default function ChatPage({
         return
       }
       setLoading(true)
+      setError(null)
       const { data } = await getChatChatChatUuidGet({
         path: { chat_uuid: uuid },
       })
       if (data) {
         setChat(data)
         setMessages(data.messages)
+      } else {
+        setChat(null)
+        setMessages([])
+        setError("This conversation doesn't exist or was deleted.")
       }
       setLoading(false)
     }
@@ -56,7 +67,12 @@ export default function ChatPage({
   }, [uuid])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (stickToBottom.current) {
+      bottomRef.current?.scrollIntoView({
+        behavior: smoothScroll.current ? 'smooth' : 'auto',
+      })
+      smoothScroll.current = false
+    }
   }, [messages])
 
   async function refreshMeta() {
@@ -72,6 +88,8 @@ export default function ChatPage({
     if (!query || sending) return
     setInput('')
     setSending(true)
+    stickToBottom.current = true
+    smoothScroll.current = true
     setMessages((m) => [
       ...m,
       { role: 'user', content: query },
@@ -84,14 +102,21 @@ export default function ChatPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, chat_id: uuid ?? null }),
       })
+      if (res.status === 404) {
+        setMessages((m) => m.slice(0, -2))
+        setInput(query)
+        setError("This conversation doesn't exist or was deleted.")
+        return
+      }
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
 
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
       let newChatId: string | null = null
+      let streamDone = false
 
-      while (true) {
+      while (!streamDone) {
         const { done, value } = await reader.read()
         if (done) break
         buffer += decoder.decode(value, { stream: true })
@@ -114,8 +139,10 @@ export default function ChatPage({
           } else if (data.chat_id) {
             newChatId = data.chat_id
           }
+          if (data.done) streamDone = true
         }
       }
+      await reader.cancel().catch(() => {})
 
       if (newChatId && !uuid) {
         navigate(`/chat/${newChatId}`, { replace: true })
@@ -157,7 +184,14 @@ export default function ChatPage({
           )}
         </header>
 
-        <div className="chat-bg h-full overflow-y-auto px-6 pb-6 pt-16">
+        <div
+          className="chat-bg h-full overflow-y-auto px-6 pb-6 pt-16"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            stickToBottom.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 80
+          }}
+        >
           {loading && (
             <p className="text-sm text-zinc-400">Loading history…</p>
           )}
@@ -175,12 +209,24 @@ export default function ChatPage({
           )}
 
           <div className="mx-auto flex max-w-3xl flex-col gap-4">
+            {error && (
+              <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+                <span>{error}</span>
+                <button
+                  onClick={() => setError(null)}
+                  className="text-amber-600 hover:text-amber-800"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
             {messages.map((msg, i) => {
               const isUser = msg.role === 'user'
+              const isThinking = msg.role === 'assistant' && !msg.content
               return (
                 <div
                   key={i}
-                  className={`flex items-start gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
+                  className={`flex items-start gap-2.5 ${isThinking ? 'thinking-fade' : ''} ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
                 >
                   <div
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
@@ -190,10 +236,8 @@ export default function ChatPage({
                     {isUser ? 'U' : 'P'}
                   </div>
                   <div
-                    className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                      isUser
-                        ? 'bg-zinc-900 text-white'
-                        : 'bg-zinc-200 text-zinc-900'
+                    className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                      isUser ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-900'
                     }`}
                   >
                     {msg.role === 'assistant' && !msg.content ? (
@@ -203,8 +247,17 @@ export default function ChatPage({
                         <span className="typing-dot">.</span>
                         <span className="typing-dot">.</span>
                       </span>
+                    ) : isUser ? (
+                      <span className="whitespace-pre-wrap">{msg.content}</span>
                     ) : (
-                      msg.content
+                      <div className="md">
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          rehypePlugins={[rehypeHighlight]}
+                        >
+                          {msg.content}
+                        </ReactMarkdown>
+                      </div>
                     )}
                   </div>
                 </div>
