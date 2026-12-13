@@ -35,3 +35,4 @@ class Context(Model):
 
     class Meta:
         table = "context"
+        indexes = [("chat_id",)]

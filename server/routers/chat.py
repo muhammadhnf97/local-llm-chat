@@ -2,7 +2,7 @@ import asyncio
 import json
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import StreamingResponse
 
 from core.llm import llm_response, llm_stream
@@ -54,7 +54,7 @@ async def build_messages(chat: Chat, query: str) -> list[dict]:
         if row.question and row.answer:
             messages.append({"role": "user", "content": row.question})
             messages.append({"role": "assistant", "content": row.answer})
-    vec_ids = await asyncio.to_thread(search_exchange, query, k=15)
+    vec_ids = await asyncio.to_thread(search_exchange, query, chat.id, 15)
     kw_ids = await search_keywords(query, chat_id=chat.id, k=15)
     candidate_ids = vec_ids + [i for i in kw_ids if i not in vec_ids]
     hits = await Context.filter(id__in=candidate_ids, chat=chat)
@@ -82,24 +82,24 @@ async def save_exchange(chat: Chat, query: str, answer: str, used: int):
     )
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()
-    await asyncio.to_thread(store_exchange, ctx.id, query, answer)
-    await maybe_compress(chat, COMPRESS_EVERY, KEEP_RAW)
+    await asyncio.to_thread(store_exchange, ctx.id, chat.id, query, answer)
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(body: ChatRequest):
+async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
     """Send a message. Omit chat_id to start a new conversation."""
     chat = await resolve_chat(body.chat_id, body.query)
     messages = await build_messages(chat, body.query)
 
     answer, used = await llm_response(messages)
     await save_exchange(chat, body.query, answer, used)
+    background_tasks.add_task(maybe_compress, chat, COMPRESS_EVERY, KEEP_RAW)
 
     return {"chat_id": str(chat.uuid), "answer": answer}
 
 
 @router.post("/chat/stream")
-async def chat_stream(body: ChatRequest):
+async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     """Same as /chat but streams answer tokens via SSE."""
     chat = await resolve_chat(body.chat_id, body.query)
     messages = await build_messages(chat, body.query)
@@ -116,9 +116,14 @@ async def chat_stream(body: ChatRequest):
 
         answer = "".join(parts)
         await save_exchange(chat, body.query, answer, usage)
+        background_tasks.add_task(maybe_compress, chat, COMPRESS_EVERY, KEEP_RAW)
         yield f"data: {json.dumps({'chat_id': str(chat.uuid), 'done': True})}\n\n"
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/chats", response_model=list[ChatSummary])

@@ -1,3 +1,4 @@
+from core.llm import llm_response
 from models.context import Chat, Context
 
 async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3):

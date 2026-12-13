@@ -4,23 +4,24 @@ from core.embed import embed
 from database.db import VEC_TABLE, vec_conn
 
 
-def store_exchange(context_id: int, question: str, answer: str):
+def store_exchange(context_id: int, chat_id: int, question: str, answer: str):
     vec = embed(f"Q: {question}\nA: {answer}")
     with vec_conn() as conn:
         conn.execute(
-            f"INSERT INTO {VEC_TABLE}(rowid, embedding) VALUES (?, ?)",
-            (context_id, json.dumps(vec)),
+            f"INSERT INTO {VEC_TABLE}(rowid, embedding, chat_id) VALUES (?, ?, ?)",
+            (context_id, json.dumps(vec), chat_id),
         )
         conn.commit()
 
 
-def search_exchange(query: str, k: int = 15) -> list[int]:
+def search_exchange(query: str, chat_id: int, k: int = 15) -> list[int]:
     vec = embed(query)
     with vec_conn() as conn:
         rows = conn.execute(
             f"SELECT rowid, distance FROM {VEC_TABLE} "
-            "WHERE embedding MATCH ? ORDER BY distance LIMIT ?",
-            (json.dumps(vec), k),
+            "WHERE chat_id = ? AND embedding MATCH ? "
+            "ORDER BY distance LIMIT ?",
+            (chat_id, json.dumps(vec), k),
         ).fetchall()
     return [rowid for rowid, _ in rows]
 

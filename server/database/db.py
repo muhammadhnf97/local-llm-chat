@@ -32,7 +32,8 @@ def init_vec_table():
     with vec_conn() as conn:
         conn.execute(f"""
             CREATE VIRTUAL TABLE IF NOT EXISTS {VEC_TABLE} USING vec0(
-                embedding float[{VEC_DIM}]
+                embedding float[{VEC_DIM}],
+                chat_id integer
             )
         """)
 
