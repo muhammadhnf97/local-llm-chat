@@ -193,7 +193,7 @@ export default function ChatPage({
                     className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
                       isUser
                         ? 'bg-zinc-900 text-white'
-                        : 'bg-zinc-200/70 text-zinc-900'
+                        : 'bg-zinc-200 text-zinc-900'
                     }`}
                   >
                     {msg.role === 'assistant' && !msg.content ? (

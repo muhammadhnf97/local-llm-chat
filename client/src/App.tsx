@@ -9,17 +9,17 @@ function Layout() {
 
   return (
     <div className="h-screen bg-zinc-50 text-zinc-900">
-      <div className="relative mx-auto flex h-full max-w-7xl">
-        {sidebarOpen && (
-          <div
-            className="fixed inset-0 z-40 bg-black/30 md:hidden"
-            onClick={closeSidebar}
-          />
-        )}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/30 md:hidden"
+          onClick={closeSidebar}
+        />
+      )}
 
-        <Sidebar open={sidebarOpen} onClose={closeSidebar} />
+      <Sidebar open={sidebarOpen} onClose={closeSidebar} />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="h-full md:pl-72">
+        <main className="flex h-full w-full min-h-0 min-w-0 flex-col">
           <Routes>
             <Route
               path="/"
