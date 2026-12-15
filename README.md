@@ -5,10 +5,11 @@ Local-first AI chat platform — React frontend + FastAPI backend + local LLM in
 ## Features
 
 - **Chat with persistent memory** — conversations stored in SQLite, resumed across sessions via UUID
-- **Rolling summarization** — old exchanges compress into a running summary (watermark-based), keeping context bounded without losing the gist
-- **Hybrid retrieval (RAG)** — exchanges are embedded with `nomic-embed-text` (sqlite-vec) *and* keyword-searched with BM25; relevant past turns are injected at query time
+- **Rolling summarization** — old exchanges compress into a running summary (watermark-based), injected only when relevant to the query
+- **Hybrid retrieval (RAG)** — exchanges embedded with `nomic-embed-text` (sqlite-vec) *and* keyword-searched with BM25, with similarity score floors; meta-questions are never indexed
+- **Debug mode** — opt-in panel showing exactly what is sent to the LLM: gated sections, similarity scores, and real token counts
 - **Streaming responses** — SSE token streaming from Ollama to the browser, rendered live
-- **Token tracking** — real usage counts (`prompt_eval_count + eval_count`) per exchange and per chat
+- **Token tracking** — real usage counts (`prompt_eval_count`, `eval_count`) per exchange and per chat
 - **Chat management** — list, rename, delete conversations; full history per chat
 - **Typed API contract** — OpenAPI spec → TypeScript client generated via `@hey-api/openapi-ts`
 
@@ -39,7 +40,7 @@ server/
 │   ├── embed.py          # Ollama embedding client
 │   ├── rag.py            # store/search/delete exchanges (vec0)
 │   ├── search.py         # BM25 keyword search
-│   └── utils.py          # maybe_compress (summary watermark logic)
+│   └── utils.py          # maybe_compress, ORIENTATION_RE / INDEX_SKIP_RE
 ├── models/
 │   └── context.py        # Chat + Context models
 ├── schema/
@@ -81,7 +82,7 @@ API docs: http://localhost:8888/docs
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/chat` | Send message, get full answer (non-streaming) |
-| `POST` | `/chat/stream` | Same, but SSE token stream (`data: {"token": ...}` events) |
+| `POST` | `/chat/stream` | Same, but SSE token stream (`data: {"token": ...}` events; `debug: true` adds prompt-structure + token-usage events) |
 | `GET` | `/chats` | List conversations, most recent first |
 | `GET` | `/chat/{uuid}` | Chat detail + full message history |
 | `PATCH` | `/chat/{uuid}` | Rename a conversation |
@@ -90,27 +91,32 @@ API docs: http://localhost:8888/docs
 `POST /chat` body:
 
 ```json
-{ "query": "what did we discuss earlier?", "chat_id": null }
+{ "query": "what did we discuss earlier?", "chat_id": null, "debug": false }
 ```
 
 - `chat_id` omitted/null → creates a new chat, returns its UUID
 - `chat_id` set → continues that chat
+- `debug: true` → stream includes the assembled prompt sections and token usage (used by the in-app debug panel)
 
 ## How memory works
 
-Each turn sends the LLM a bounded context:
+Each turn sends the LLM a bounded, curated context:
 
 ```
 system prompt
-+ conversation summary   (compressed gist of old exchanges)
-+ raw tail               (exchanges after watermark, ≤ ~10)
-+ retrieved exchanges    (top-10, hybrid vector + BM25)
++ conversation summary   (gated: cosine sim ≥ 0.5 vs query,
+                          or always for orientation questions)
++ raw tail               (exchanges after watermark, ≤1200 chars each)
++ retrieved exchanges    (top-6, hybrid vector + BM25, ≤800 chars each)
 + new question
 ```
 
-- **Summarization** triggers when ≥10 unsummarized exchanges accumulate; all but the last 4 compress into `chat.summary`, watermark advances
-- **Vector retrieval** embeds the question, KNN-searches `context_vec` globally, then filters to the current chat
-- **BM25 retrieval** keyword-searches this chat's exchanges and merges with vector hits — covers exact terms vectors miss (names, scores, jargon)
+- **Summarization** triggers when ≥10 unsummarized exchanges accumulate; all but the last 4 compress into `chat.summary` (chained summary-of-summary), watermark advances
+- **Summary gate** — the summary is only injected when the query embedding is similar enough (≥0.5 cosine) or the query is about the conversation itself; prevents stale topics polluting unrelated prompts
+- **Vector retrieval** embeds `Q + answer[:300]`, KNN-searches `context_vec` filtered by `chat_id`, and keeps only hits with cosine sim ≥ 0.45 (zero hits allowed)
+- **BM25 retrieval** keyword-searches this chat's exchanges, keeps hits ≥ 30% of the top score, and merges with vector hits — covers exact terms vectors miss (names, scores, jargon)
+- **Index exclusions** — meta/orientation questions ("remember…", "what did we…") are never embedded or keyword-indexed
+- **Dedup** — retrieved hits are restricted to `id ≤ watermark`, so rows already in the raw tail can't appear twice
 
 ## Regenerating the API client
 
