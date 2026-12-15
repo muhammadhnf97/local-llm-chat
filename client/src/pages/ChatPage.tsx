@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { getChatChatChatUuidGet } from '../client'
 import type { ChatDetail, Message } from '../client'
-import { ArrowUp, PanelLeft, X } from 'lucide-react'
+import { ArrowUp, Bug, Check, Copy, PanelLeft, X } from 'lucide-react'
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
@@ -24,6 +24,77 @@ function formatTokens(n: number): string {
   return `${n}`
 }
 
+interface DebugInfo {
+  system_prompt: string
+  summary: {
+    injected: boolean
+    reason: string
+    similarity: number | null
+    threshold: number
+    orientation_match: boolean
+    text: string | null
+    counter_instruction?: boolean
+  }
+  raw_tail: { question: string; answer: string }[]
+  rag: {
+    vector_candidates: number
+    keyword_candidates: number
+    merged: number
+    shown: number
+    exchanges: { question: string; answer: string }[]
+  }
+  question: string
+  usage?: { prompt: number; completion: number; total: number } | null
+}
+
+function debugToText(d: DebugInfo): string {
+  const ex = (e: { question: string; answer: string }) =>
+    `Q: ${e.question}\nA: ${e.answer}`
+  return [
+    '=== system prompt ===',
+    d.system_prompt,
+    '',
+    `=== summary — ${
+      d.summary.injected ? `INJECTED (${d.summary.reason})` : `skipped (${d.summary.reason})`
+    } ===`,
+    `similarity: ${d.summary.similarity ?? 'n/a'} vs threshold ${d.summary.threshold}` +
+      (d.summary.orientation_match ? ' · orientation match' : '') +
+      (d.summary.counter_instruction ? ' · counter-instruction' : ''),
+    d.summary.text ?? '',
+    '',
+    `=== raw tail — ${d.raw_tail.length} exchanges ===`,
+    d.raw_tail.map(ex).join('\n\n'),
+    '',
+    `=== relevant earlier exchanges — ${d.rag.shown} of ${d.rag.merged} candidates ===`,
+    d.rag.exchanges.map(ex).join('\n\n'),
+    '',
+    '=== question ===',
+    d.question,
+    '',
+    '=== token usage ===',
+    d.usage
+      ? `prompt: ${d.usage.prompt} · completion: ${d.usage.completion} · total: ${d.usage.total}`
+      : 'pending',
+  ].join('\n')
+}
+
+function DebugSection({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <p className="font-semibold uppercase tracking-wide text-amber-700">
+        {title}
+      </p>
+      <div className="mt-1 max-h-64 overflow-auto">{children}</div>
+    </div>
+  )
+}
+
 export default function ChatPage({
   onOpenSidebar,
 }: {
@@ -37,6 +108,13 @@ export default function ChatPage({
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [debugMode, setDebugMode] = useState(
+    () => localStorage.getItem('piclabel-debug') === '1'
+  )
+  const [debugInfo, setDebugInfo] = useState<
+    ({ index: number } & DebugInfo) | null
+  >(null)
+  const [copiedDebug, setCopiedDebug] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const smoothScroll = useRef(false)
@@ -88,6 +166,7 @@ export default function ChatPage({
     if (!query || sending) return
     setInput('')
     setSending(true)
+    const userIndex = messages.length
     stickToBottom.current = true
     smoothScroll.current = true
     setMessages((m) => [
@@ -100,7 +179,11 @@ export default function ChatPage({
       const res = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, chat_id: uuid ?? null }),
+        body: JSON.stringify({
+          query,
+          chat_id: uuid ?? null,
+          debug: debugMode,
+        }),
       })
       if (res.status === 404) {
         setMessages((m) => m.slice(0, -2))
@@ -127,7 +210,13 @@ export default function ChatPage({
         for (const event of events) {
           if (!event.startsWith('data:')) continue
           const data = JSON.parse(event.slice(5))
-          if (data.token) {
+          if (data.debug) {
+            setDebugInfo({ index: userIndex, ...data.debug })
+          } else if (data.debug_usage) {
+            setDebugInfo((d) =>
+              d ? { ...d, usage: data.debug_usage } : d
+            )
+          } else if (data.token) {
             setMessages((m) => {
               const copy = [...m]
               copy[copy.length - 1] = {
@@ -173,15 +262,32 @@ export default function ChatPage({
               {chat?.title || (uuid ? '…' : 'New chat')}
             </h2>
           </div>
-          {chat && (
-            <div className="flex shrink-0 items-center gap-2 text-xs text-zinc-500">
-              <span>{chat.message_count} msgs</span>
-              <span>·</span>
-              <span>{formatTokens(chat.tokens)} tok</span>
-              <span>·</span>
-              <span>{timeAgo(chat.updated_at)}</span>
-            </div>
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={() => {
+                const next = !debugMode
+                setDebugMode(next)
+                localStorage.setItem('piclabel-debug', next ? '1' : '0')
+              }}
+              className={`rounded-lg p-1.5 ${
+                debugMode
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600'
+              }`}
+              title={debugMode ? 'Debug mode on — click to hide' : 'Debug mode off — click to show LLM prompt'}
+            >
+              <Bug size={16} />
+            </button>
+            {chat && (
+              <div className="flex items-center gap-2 text-xs text-zinc-500">
+                <span>{chat.message_count} msgs</span>
+                <span>·</span>
+                <span>{formatTokens(chat.tokens)} tok</span>
+                <span>·</span>
+                <span>{timeAgo(chat.updated_at)}</span>
+              </div>
+            )}
+          </div>
         </header>
 
         <div
@@ -224,10 +330,10 @@ export default function ChatPage({
               const isUser = msg.role === 'user'
               const isThinking = msg.role === 'assistant' && !msg.content
               return (
-                <div
-                  key={i}
-                  className={`flex items-start gap-2.5 ${isThinking ? 'thinking-fade' : ''} ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
-                >
+                <div key={i} className="flex flex-col gap-2">
+                  <div
+                    className={`flex items-start gap-2.5 ${isThinking ? 'thinking-fade' : ''} ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
+                  >
                   <div
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
                       isUser ? 'bg-zinc-900 text-white' : 'bg-emerald-600 text-white'
@@ -260,6 +366,111 @@ export default function ChatPage({
                       </div>
                     )}
                   </div>
+                  </div>
+                  {isUser && debugInfo?.index === i && (
+                    <details className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs">
+                      <summary className="flex cursor-pointer select-none items-center justify-between font-medium text-amber-800">
+                        <span>
+                          debug — {debugInfo.raw_tail.length} tail ·{' '}
+                          {debugInfo.rag.shown} rag · summary{' '}
+                          {debugInfo.summary.injected ? 'injected' : 'skipped'}
+                        </span>
+                        <button
+                          onClick={async (e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            await navigator.clipboard.writeText(
+                              debugToText(debugInfo)
+                            )
+                            setCopiedDebug(true)
+                            setTimeout(() => setCopiedDebug(false), 1500)
+                          }}
+                          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-amber-700 hover:bg-amber-100"
+                          title="Copy debug info"
+                        >
+                          {copiedDebug ? <Check size={12} /> : <Copy size={12} />}
+                          {copiedDebug ? 'copied' : 'copy'}
+                        </button>
+                      </summary>
+                      <div className="mt-2 space-y-3">
+                        <DebugSection title="system prompt">
+                          <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700">
+                            {debugInfo.system_prompt}
+                          </pre>
+                        </DebugSection>
+
+                        <DebugSection
+                          title={`summary — ${
+                            debugInfo.summary.injected
+                              ? `INJECTED (${debugInfo.summary.reason})`
+                              : `skipped (${debugInfo.summary.reason})`
+                          }`}
+                        >
+                          <p className="text-zinc-500">
+                            similarity:{' '}
+                            {debugInfo.summary.similarity ?? 'n/a'} vs
+                            threshold {debugInfo.summary.threshold}
+                            {debugInfo.summary.orientation_match &&
+                              ' · orientation match'}
+                            {debugInfo.summary.counter_instruction &&
+                              ' · counter-instruction added'}
+                          </p>
+                          {debugInfo.summary.text && (
+                            <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700">
+                              {debugInfo.summary.text}
+                            </pre>
+                          )}
+                        </DebugSection>
+
+                        <DebugSection
+                          title={`raw tail — ${debugInfo.raw_tail.length} exchanges (id > watermark, ≤1200 chars each)`}
+                        >
+                          {debugInfo.raw_tail.map((ex, j) => (
+                            <pre
+                              key={j}
+                              className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700"
+                            >
+                              {`Q: ${ex.question}\nA: ${ex.answer}`}
+                            </pre>
+                          ))}
+                        </DebugSection>
+
+                        <DebugSection
+                          title={`relevant earlier exchanges — ${debugInfo.rag.shown} of ${debugInfo.rag.merged} candidates (vec ${debugInfo.rag.vector_candidates} + bm25 ${debugInfo.rag.keyword_candidates}, ≤800 chars each)`}
+                        >
+                          {debugInfo.rag.exchanges.map((ex, j) => (
+                            <pre
+                              key={j}
+                              className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700"
+                            >
+                              {`Q: ${ex.question}\nA: ${ex.answer}`}
+                            </pre>
+                          ))}
+                        </DebugSection>
+
+                        <DebugSection title="question">
+                          <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700">
+                            {debugInfo.question}
+                          </pre>
+                        </DebugSection>
+
+                        <DebugSection title="token usage">
+                          {debugInfo.usage ? (
+                            <p className="font-mono text-[11px] text-zinc-700">
+                              prompt: {debugInfo.usage.prompt.toLocaleString()}{' '}
+                              · completion:{' '}
+                              {debugInfo.usage.completion.toLocaleString()} ·
+                              total: {debugInfo.usage.total.toLocaleString()}
+                            </p>
+                          ) : (
+                            <p className="text-zinc-400">
+                              measuring… (available after response finishes)
+                            </p>
+                          )}
+                        </DebugSection>
+                      </div>
+                    </details>
+                  )}
                 </div>
               )
             })}
