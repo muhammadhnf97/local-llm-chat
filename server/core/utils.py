@@ -5,11 +5,35 @@ from models.context import Chat, Context
 
 MAX_SUMMARY_CHARS = 2000
 
+# orientation/meta questions — never indexed for retrieval
+ORIENTATION_RE = re.compile(
+    r"\b(remember|recap|earlier|before|history|we (talked|discussed)|"
+    r"topics?|what did we|our (chat|conversation))\b",
+    re.IGNORECASE,
+)
+
+# narrower pattern for excluding exchanges from the retrieval index —
+# meta-questions about the conversation itself carry no topic content
+INDEX_SKIP_RE = re.compile(
+    r"\b(remember|recap|what did we|do you (remember|recall)|"
+    r"our (chat|conversation|topics?|history)|"
+    r"conversation (so far|history)|"
+    r"earlier (topics?|messages|conversation)|"
+    r"topics? (we|i|you) (talked|discussed|covered)|"
+    r"your (memory|history))\b",
+    re.IGNORECASE,
+)
+
 _CODE_FENCE = re.compile(r"```.*?```", re.DOTALL)
+_MD = re.compile(r"[*_`#]+")
 
 
 def _strip_code(text: str) -> str:
     return _CODE_FENCE.sub("[code]", text)
+
+
+def _strip_md(text: str) -> str:
+    return _MD.sub("", text)
 
 
 async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3):
@@ -33,13 +57,11 @@ async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3
         {
             "role": "system",
             "content": (
-                "Compress conversation history into a brief summary. "
-                "Under 150 words, plain prose or short bullets. "
-                "Capture only: user goals, key facts, decisions, names, "
-                "open questions, and topics discussed. "
-                "Do NOT include code, code blocks, verbatim quotes, or "
-                "full answers — describe what was discussed, not the "
-                "content itself."
+                "Summarize this conversation in ONE plain paragraph, "
+                "under 100 words. Just the key points — no markdown, "
+                "no lists, no code, no questions. Capture user goals, "
+                "decisions, names, and topics discussed. Describe what "
+                "was talked about, not the content itself."
             ),
         },
         {
@@ -52,7 +74,7 @@ async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3
         },
     ])
 
-    chat.summary = summary[:MAX_SUMMARY_CHARS]
+    chat.summary = _strip_md(summary.strip())[:MAX_SUMMARY_CHARS]
     chat.last_summarized_context_id = to_compress[-1].id
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()

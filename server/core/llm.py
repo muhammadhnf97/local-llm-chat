@@ -23,7 +23,9 @@ async def llm_stream(messages: list[dict]) -> AsyncIterator[dict]:
         if chunk.get("done"):
             yield {
                 "usage": (chunk.get("prompt_eval_count") or 0)
-                + (chunk.get("eval_count") or 0)
+                + (chunk.get("eval_count") or 0),
+                "prompt_tokens": chunk.get("prompt_eval_count") or 0,
+                "completion_tokens": chunk.get("eval_count") or 0,
             }
             continue
         content = chunk["message"]["content"]

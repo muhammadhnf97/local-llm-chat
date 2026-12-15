@@ -6,6 +6,7 @@ from pydantic import BaseModel
 class ChatRequest(BaseModel):
     query: str
     chat_id: uuid.UUID | None = None
+    debug: bool = False
 
 
 class ChatResponse(BaseModel):
