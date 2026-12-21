@@ -104,46 +104,58 @@ function TopicsCard({
   onNavigate?: () => void
 }) {
   return (
-    <div className="no-scrollbar flex h-full flex-col gap-1 overflow-y-auto rounded-2xl bg-white p-4 shadow-sm">
+    <div className="no-scrollbar flex h-full flex-col gap-1 overflow-y-auto rounded-2xl p-4">
       <h3 className="px-1 pb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
         Topics
       </h3>
       {!chat || chat.segments.length === 0 ? (
         <p className="px-1 text-sm text-zinc-400">No topics yet</p>
       ) : (
-        <div className="flex flex-col items-start gap-2.5">
-          {[...chat.segments].reverse().map((s) => {
+        <div className="flex flex-col">
+          {[...chat.segments].reverse().map((s, i, arr) => {
             const short =
               s.summary.length > 44
                 ? s.summary.slice(0, 44).trimEnd() + '…'
                 : s.summary
-            const d = new Date(s.start_time)
-            const hhmm = `${String(d.getHours()).padStart(2, '0')}.${String(d.getMinutes()).padStart(2, '0')}`
+            const d = new Date(s.created_at)
+            const hhmm = d
+              .toLocaleTimeString('en-GB', {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+                timeZone: 'Asia/Jakarta',
+              })
+              .replace(':', '.')
             return (
-              <div
-                key={s.start_id}
-                className="group relative flex w-full items-center gap-1.5"
-              >
-                <button
-                  onClick={() => {
-                    document
-                      .getElementById(`ex-${s.start_idx}`)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    onNavigate?.()
-                  }}
-                  className="block w-fit max-w-44 cursor-pointer truncate rounded-full bg-teal-mist px-3 py-1.5 text-xs text-teal-deep ring-1 ring-teal-soft/40 hover:bg-teal-soft/30"
-                >
-                  {short}
-                </button>
-                <span className="shrink-0 text-[10px] tabular-nums text-zinc-400">
-                  {hhmm}
-                </span>
-                <div className="pointer-events-none absolute left-0 top-full z-20 mt-1.5 hidden w-full rounded-lg bg-zinc-900 px-3 py-2 text-xs leading-relaxed text-zinc-100 shadow-lg group-hover:block">
-                  {s.summary}
-                  <span className="mt-1 block text-zinc-400">
-                    exchanges {s.start_id}–{s.end_id} ·{' '}
-                    {timeAgo(s.created_at)}
-                  </span>
+              <div key={s.start_id} className="group relative flex gap-3">
+                <div className="flex flex-col items-center">
+                  <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-teal-deep ring-4 ring-teal-soft/50" />
+                  {i < arr.length - 1 && (
+                    <span className="w-px flex-1 bg-teal-deep/40" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 pb-4">
+                  <p className="text-[10px] tabular-nums text-zinc-500">
+                    {hhmm}
+                  </p>
+                  <button
+                    onClick={() => {
+                      document
+                        .getElementById(`ex-${s.start_idx}`)
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      onNavigate?.()
+                    }}
+                    className="mt-0.5 block w-fit max-w-full cursor-pointer truncate rounded-full bg-white px-3 py-1.5 text-xs font-medium text-teal-deep ring-1 ring-zinc-200 shadow-sm hover:bg-zinc-50"
+                  >
+                    {short}
+                  </button>
+                  <div className="pointer-events-none absolute left-0 top-full z-20 mt-1 hidden w-full min-w-48 rounded-lg bg-zinc-900 px-3 py-2 text-xs leading-relaxed text-zinc-100 shadow-lg group-hover:block">
+                    {s.summary}
+                    <span className="mt-1 block text-zinc-400">
+                      exchanges {s.start_id}–{s.end_id} ·{' '}
+                      {timeAgo(s.created_at)}
+                    </span>
+                  </div>
                 </div>
               </div>
             )
@@ -369,9 +381,9 @@ export default function ChatPage({
           </div>
         </header>
 
-        <div className="flex h-full pt-16">
+        <div className="chat-bg flex h-full pt-16">
         <div
-          className="chat-bg no-scrollbar h-full min-w-0 flex-1 overflow-y-auto px-6 pb-6"
+          className="no-scrollbar h-full min-w-0 flex-1 overflow-y-auto px-6 pb-6"
           onScroll={(e) => {
             const el = e.currentTarget
             stickToBottom.current =
