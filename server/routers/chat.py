@@ -10,8 +10,9 @@ from core.embed import embed
 from core.llm import llm_response, llm_stream
 from core.search import search_keywords
 from core.rag import search_exchange, store_exchange, delete_exchanges
-from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, maybe_compress
+from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, cosine_sim, maybe_compress
 from models.context import Chat, Context
+from models.segment import Segment
 from schema.chat import (
     ChatDeleteResponse,
     ChatDetail,
@@ -35,33 +36,24 @@ SYSTEM_PROMPT = (
     "You can see this conversation's stored history in the provided context; "
     "answer only from it, and say so plainly if it is insufficient."
 )
-COMPRESS_EVERY = 10  # compress when this many unsummarized rows accumulate
-KEEP_RAW = 4         # always keep this many recent exchanges unsummarized
+SEGMENT_SIZE = 10  # compress when this many unsummarized rows accumulate
+KEEP_RAW = 4       # always keep this many recent exchanges unsummarized
 SUMMARY_SIM_THRESHOLD = 0.5  # min cosine sim to inject chat summary
 MAX_EXCHANGE_CHARS = 1200    # cap Q+A text injected per raw-tail exchange
 MAX_HIT_CHARS = 800          # cap Q+A text injected per RAG hit
 
-# chat_id -> (summary_text, embedding); re-embeds only when summary changes
-_summary_vec_cache: dict[int, tuple[str, list[float]]] = {}
+# (chat_id, summary_text) -> embedding; texts are immutable so keys never stale
+_summary_vec_cache: dict[tuple[int, str], list[float]] = {}
 
 
-def cosine_sim(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    na = sum(x * x for x in a) ** 0.5
-    nb = sum(x * x for x in b) ** 0.5
-    return dot / (na * nb) if na and nb else 0.0
-
-
-async def summary_vec(chat: Chat) -> list[float] | None:
-    """Embedding of chat.summary, cached until the summary text changes."""
-    if not chat.summary:
-        return None
-    cached = _summary_vec_cache.get(chat.id)
-    if cached and cached[0] == chat.summary:
-        return cached[1]
-    vec = await asyncio.to_thread(embed, chat.summary)
-    _summary_vec_cache[chat.id] = (chat.summary, vec)
-    return vec
+async def summary_vec(chat_id: int, text: str) -> list[float]:
+    """Embedding of a summary text, cached per (chat, text) pair."""
+    key = (chat_id, text)
+    if key not in _summary_vec_cache:
+        if len(_summary_vec_cache) > 1000:
+            _summary_vec_cache.clear()
+        _summary_vec_cache[key] = await asyncio.to_thread(embed, text)
+    return _summary_vec_cache[key]
 
 
 async def resolve_chat(chat_id: uuid.UUID | None, query: str) -> Chat:
@@ -80,7 +72,10 @@ async def resolve_chat(chat_id: uuid.UUID | None, query: str) -> Chat:
 async def build_messages(chat: Chat, query: str) -> tuple[list[dict], dict]:
     """Assemble the prompt; also return a structured debug description of
     which sections were injected and why."""
-    watermark = chat.last_summarized_context_id or 0
+    segments = await Segment.filter(chat=chat).order_by("end_id")
+    legacy_wm = chat.last_summarized_context_id or 0
+    seg_wm = segments[-1].end_id if segments else 0
+    watermark = max(legacy_wm, seg_wm)
     rows = await Context.filter(
         chat=chat, id__gt=watermark
     ).order_by("id")
@@ -88,45 +83,61 @@ async def build_messages(chat: Chat, query: str) -> tuple[list[dict], dict]:
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     query_vec = await asyncio.to_thread(embed, query)
-    sum_vec = await summary_vec(chat)
     is_orientation = bool(ORIENTATION_RE.search(query))
-    sim = cosine_sim(query_vec, sum_vec) if sum_vec else None
 
-    summary_debug = {
-        "injected": False,
-        "reason": "no summary yet",
-        "similarity": round(sim, 3) if sim is not None else None,
-        "threshold": SUMMARY_SIM_THRESHOLD,
-        "orientation_match": is_orientation,
-        "text": None,
-    }
-    if sum_vec:
+    # summary candidates: one per compressed segment
+    candidates = [
+        (f"rows {seg.start_id}-{seg.end_id}", seg.summary)
+        for seg in segments
+    ]
+
+    injected_summaries = []
+    summaries_debug = []
+    for label, text in candidates:
+        vec = await summary_vec(chat.id, text)
+        sim = cosine_sim(query_vec, vec)
         if is_orientation:
-            reason = "orientation question"
+            reason, inject = "orientation question", True
         elif sim >= SUMMARY_SIM_THRESHOLD:
-            reason = "similarity"
+            reason, inject = "similarity", True
         else:
-            reason = "below threshold"
-        summary_debug["reason"] = reason
-        if is_orientation or sim >= SUMMARY_SIM_THRESHOLD:
-            summary_debug["injected"] = True
-            summary_debug["text"] = chat.summary
+            reason, inject = "below threshold", False
+        summaries_debug.append({
+            "label": label,
+            "text": text,
+            "similarity": round(sim, 3),
+            "injected": inject,
+            "reason": reason,
+        })
+        if inject:
+            injected_summaries.append(text)
+
+    if injected_summaries:
+        header = (
+            "Earlier topics in this conversation:"
+            if is_orientation
+            else "Earlier related context:"
+        )
+        messages.append(
+            {
+                "role": "system",
+                "content": header + "\n" + "\n".join(
+                    f"- {t}" for t in injected_summaries
+                ),
+            }
+        )
+        if is_orientation:
             messages.append(
-                {"role": "system", "content": f"Conversation summary so far:\n{chat.summary}"}
+                {
+                    "role": "system",
+                    "content": (
+                        "The user is asking what you remember about this "
+                        "conversation. The summaries and exchanges above ARE "
+                        "your memory — answer only from them, and say so "
+                        "plainly if they are insufficient."
+                    ),
+                }
             )
-            if is_orientation:
-                messages.append(
-                    {
-                        "role": "system",
-                        "content": (
-                            "The user is asking what you remember about this "
-                            "conversation. The summary and exchanges above ARE "
-                            "your memory — answer only from them, and say so "
-                            "plainly if they are insufficient."
-                        ),
-                    }
-                )
-                summary_debug["counter_instruction"] = True
 
     tail_debug = []
     for row in rows:
@@ -167,7 +178,9 @@ async def build_messages(chat: Chat, query: str) -> tuple[list[dict], dict]:
     messages.append({"role": "user", "content": query})
     debug = {
         "system_prompt": SYSTEM_PROMPT,
-        "summary": summary_debug,
+        "summaries": summaries_debug,
+        "orientation_match": is_orientation,
+        "threshold": SUMMARY_SIM_THRESHOLD,
         "raw_tail": tail_debug,
         "rag": rag_debug,
         "question": query,
@@ -198,7 +211,7 @@ async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
 
     answer, used = await llm_response(messages)
     await save_exchange(chat, body.query, answer, used)
-    background_tasks.add_task(maybe_compress, chat, COMPRESS_EVERY, KEEP_RAW)
+    background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
 
     return {"chat_id": str(chat.uuid), "answer": answer}
 
@@ -227,7 +240,7 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
 
         answer = "".join(parts)
         await save_exchange(chat, body.query, answer, usage)
-        background_tasks.add_task(maybe_compress, chat, COMPRESS_EVERY, KEEP_RAW)
+        background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
         if body.debug:
             yield f"data: {json.dumps({'debug_usage': {'prompt': prompt_tokens, 'completion': completion_tokens, 'total': usage}})}\n\n"
         yield f"data: {json.dumps({'chat_id': str(chat.uuid), 'done': True})}\n\n"
@@ -262,6 +275,8 @@ async def get_chat(chat_uuid: uuid.UUID):
     if not chat:
         raise HTTPException(404, "chat not found")
     rows = await Context.filter(chat=chat).order_by("id")
+    segments = await Segment.filter(chat=chat).order_by("start_id")
+    pos = {row.id: idx for idx, row in enumerate(rows)}
     messages = [
         msg
         for row in rows
@@ -277,6 +292,22 @@ async def get_chat(chat_uuid: uuid.UUID):
         "message_count": len(rows),
         "updated_at": chat.updated_at.isoformat(),
         "messages": messages,
+        "segments": [
+            {
+                "start_id": s.start_id,
+                "end_id": s.end_id,
+                "start_idx": pos.get(s.start_id, 0),
+                "end_idx": pos.get(s.end_id, pos.get(s.start_id, 0)),
+                "start_time": (
+                    rows[pos[s.start_id]].created_at.isoformat()
+                    if s.start_id in pos
+                    else s.created_at.isoformat()
+                ),
+                "summary": s.summary,
+                "created_at": s.created_at.isoformat(),
+            }
+            for s in segments
+        ],
     }
 
 

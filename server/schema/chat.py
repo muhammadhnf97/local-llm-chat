@@ -27,6 +27,16 @@ class Message(BaseModel):
     content: str
 
 
+class SegmentInfo(BaseModel):
+    start_id: int
+    end_id: int
+    start_idx: int  # ordinal of start_id among this chat's exchanges
+    end_idx: int
+    start_time: str  # created_at of the segment's first exchange
+    summary: str
+    created_at: str
+
+
 class ChatDetail(BaseModel):
     chat_id: str
     title: str
@@ -34,6 +44,7 @@ class ChatDetail(BaseModel):
     message_count: int
     updated_at: str
     messages: list[Message]
+    segments: list[SegmentInfo]
 
 
 class ChatUpdate(BaseModel):

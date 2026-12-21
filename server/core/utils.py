@@ -1,9 +1,17 @@
+import asyncio
 import re
 
+from core.embed import embed
 from core.llm import llm_response
 from models.context import Chat, Context
+from models.segment import Segment
 
 MAX_SUMMARY_CHARS = 2000
+
+# semantic boundary detection: consecutive-question cosine sim below
+# this marks a topic shift; groups smaller than MIN_SEG_ROWS get merged
+SHIFT_THRESHOLD = 0.4
+MIN_SEG_ROWS = 2
 
 # orientation/meta questions — never indexed for retrieval
 ORIENTATION_RE = re.compile(
@@ -36,28 +44,24 @@ def _strip_md(text: str) -> str:
     return _MD.sub("", text)
 
 
-async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3):
-    watermark = chat.last_summarized_context_id or 0
-    unsummarized = await Context.filter(
-        chat=chat, id__gt=watermark
-    ).order_by("id")
+def cosine_sim(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(x * x for x in b) ** 0.5
+    return dot / (na * nb) if na and nb else 0.0
 
-    if len(unsummarized) < COMPRESS_EVERY:
-        return
 
-    to_compress = unsummarized[:-KEEP_RAW]
-    if not to_compress:
-        return
-
+async def _compress_group(chat: Chat, rows: list[Context]) -> int:
+    """Summarize one coherent group of rows into a Segment. Returns tokens used."""
     old_text = "\n".join(
         f"Q: {_strip_code(r.question)}\nA: {_strip_code(r.answer)}"
-        for r in to_compress
+        for r in rows
     )
     summary, used = await llm_response([
         {
             "role": "system",
             "content": (
-                "Summarize this conversation in ONE plain paragraph, "
+                "Summarize this conversation segment in ONE plain paragraph, "
                 "under 100 words. Just the key points — no markdown, "
                 "no lists, no code, no questions. Capture user goals, "
                 "decisions, names, and topics discussed. Describe what "
@@ -66,15 +70,69 @@ async def maybe_compress(chat: Chat, COMPRESS_EVERY: int = 10, KEEP_RAW: int = 3
         },
         {
             "role": "user",
-            "content": (
-                f"Previous summary:\n{chat.summary or '(none)'}\n\n"
-                f"New exchanges:\n{old_text}\n\n"
-                "Write the updated summary."
-            ),
+            "content": f"Exchanges:\n{old_text}\n\nWrite the summary.",
         },
     ])
+    await Segment.create(
+        chat=chat,
+        start_id=rows[0].id,
+        end_id=rows[-1].id,
+        summary=_strip_md(summary.strip())[:MAX_SUMMARY_CHARS],
+    )
+    return used
 
-    chat.summary = _strip_md(summary.strip())[:MAX_SUMMARY_CHARS]
-    chat.last_summarized_context_id = to_compress[-1].id
+
+async def maybe_compress(chat: Chat, SEGMENT_SIZE: int = 10, KEEP_RAW: int = 4):
+    """Compress a full segment of old exchanges into its own summary.
+
+    A segment covers a contiguous run of context rows; the current
+    (still-growing) segment stays raw. Summaries are generated from raw
+    exchanges only — no chaining, so drift does not accumulate.
+    """
+    last_seg = (
+        await Segment.filter(chat=chat).order_by("-end_id").first()
+    )
+    legacy_wm = chat.last_summarized_context_id or 0
+    watermark = max(legacy_wm, last_seg.end_id if last_seg else 0)
+
+    unsummarized = await Context.filter(
+        chat=chat, id__gt=watermark
+    ).order_by("id")
+
+    if len(unsummarized) < SEGMENT_SIZE:
+        return
+
+    to_compress = unsummarized[:-KEEP_RAW]
+    if not to_compress:
+        return
+
+    # semantic boundaries: embed each question, split where consecutive
+    # similarity drops below SHIFT_THRESHOLD
+    qvecs = await asyncio.to_thread(
+        lambda: [embed(r.question or "") for r in to_compress]
+    )
+    groups = [[to_compress[0]]]
+    for i in range(1, len(to_compress)):
+        if cosine_sim(qvecs[i - 1], qvecs[i]) < SHIFT_THRESHOLD:
+            groups.append([])
+        groups[-1].append(to_compress[i])
+
+    # merge groups smaller than MIN_SEG_ROWS into a neighbor
+    merged: list[list[Context]] = []
+    for g in groups:
+        if merged and len(g) < MIN_SEG_ROWS:
+            merged[-1].extend(g)
+        else:
+            merged.append(list(g))
+    if len(merged) > 1 and len(merged[-1]) < MIN_SEG_ROWS:
+        merged[-2].extend(merged.pop())
+    if len(merged) > 1 and len(merged[0]) < MIN_SEG_ROWS:
+        merged[1] = merged[0] + merged[1]
+        merged.pop(0)
+
+    used = 0
+    for g in merged:
+        used += await _compress_group(chat, g)
+
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()
