@@ -5,7 +5,7 @@ Local-first AI chat platform — React frontend + FastAPI backend + local LLM in
 ## Features
 
 - **Chat with persistent memory** — conversations stored in SQLite, resumed across sessions via UUID
-- **Rolling summarization** — old exchanges compress into a running summary (watermark-based), injected only when relevant to the query
+- **Per-topic memory** — old exchanges compress into per-topic `Segment` summaries with semantic boundary detection (topic shifts split segments), injected only when relevant to the query
 - **Hybrid retrieval (RAG)** — exchanges embedded with `nomic-embed-text` (sqlite-vec) *and* keyword-searched with BM25, with similarity score floors; meta-questions are never indexed
 - **Debug mode** — opt-in panel showing exactly what is sent to the LLM: gated sections, similarity scores, and real token counts
 - **Streaming responses** — SSE token streaming from Ollama to the browser, rendered live
@@ -40,9 +40,10 @@ server/
 │   ├── embed.py          # Ollama embedding client
 │   ├── rag.py            # store/search/delete exchanges (vec0)
 │   ├── search.py         # BM25 keyword search
-│   └── utils.py          # maybe_compress, ORIENTATION_RE / INDEX_SKIP_RE
+│   └── utils.py          # maybe_compress (semantic boundaries), gates, INDEX_SKIP_RE
 ├── models/
-│   └── context.py        # Chat + Context models
+│   ├── context.py        # Chat + Context models
+│   └── segment.py        # Segment model (per-topic compressed summaries)
 ├── schema/
 │   └── chat.py           # Pydantic request/response models
 └── database/
@@ -104,15 +105,16 @@ Each turn sends the LLM a bounded, curated context:
 
 ```
 system prompt
-+ conversation summary   (gated: cosine sim ≥ 0.5 vs query,
-                          or always for orientation questions)
-+ raw tail               (exchanges after watermark, ≤1200 chars each)
-+ retrieved exchanges    (top-6, hybrid vector + BM25, ≤800 chars each)
++ segment summaries    (one per topic; gated per segment:
+                        cosine sim ≥ 0.5 vs query, or all for
+                        orientation questions)
++ raw tail             (exchanges after watermark, ≤1200 chars each)
++ retrieved exchanges  (top-6, hybrid vector + BM25, ≤800 chars each)
 + new question
 ```
 
-- **Summarization** triggers when ≥10 unsummarized exchanges accumulate; all but the last 4 compress into `chat.summary` (chained summary-of-summary), watermark advances
-- **Summary gate** — the summary is only injected when the query embedding is similar enough (≥0.5 cosine) or the query is about the conversation itself; prevents stale topics polluting unrelated prompts
+- **Compression** triggers when ≥10 unsummarized exchanges accumulate; all but the last 4 are split at semantic topic boundaries (consecutive-question embedding similarity < 0.4) and each topic chunk becomes a `Segment` with its own summary — no summary chaining, so no drift accumulation
+- **Summary gate** — each segment is only injected when the query embedding is similar enough (≥0.5 cosine) or the query is about the conversation itself; prevents stale topics polluting unrelated prompts
 - **Vector retrieval** embeds `Q + answer[:300]`, KNN-searches `context_vec` filtered by `chat_id`, and keeps only hits with cosine sim ≥ 0.45 (zero hits allowed)
 - **BM25 retrieval** keyword-searches this chat's exchanges, keeps hits ≥ 30% of the top score, and merges with vector hits — covers exact terms vectors miss (names, scores, jargon)
 - **Index exclusions** — meta/orientation questions ("remember…", "what did we…") are never embedded or keyword-indexed
@@ -131,5 +133,5 @@ pnpm run openapi       # fetches localhost:8888/openapi.json → src/client/
 
 Single SQLite file, two access patterns:
 
-- `chat`, `context` — Tortoise ORM models
+- `chat`, `context`, `segment` — Tortoise ORM models
 - `context_vec` — sqlite-vec virtual table (raw `sqlite3` + extension), stores one 768-dim embedding per Context row (`rowid` = `context.id`)

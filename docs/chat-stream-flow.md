@@ -13,17 +13,10 @@ flowchart TD
     subgraph BUILD["build_messages — assemble prompt"]
         E --> F["Fetch raw tail:<br/>Context WHERE id > watermark"]
         F --> G["embed query → 768-dim vec<br/>used for gate + RAG"]
-        G --> H{summary exists?}
-        H -->|no| I[skip summary]
-        H -->|yes| J{orientation query?<br/>ORIENTATION_RE}
-        J -->|yes| K["INJECT summary unconditionally<br/>+ counter-instruction"]
-        J -->|no| L{cosine_sim ≥ 0.5?}
-        L -->|yes| M["INJECT summary"]
-        L -->|no| I
-        K --> N["Raw tail → user/assistant pairs<br/>each capped 1200 chars"]
-        M --> N
-        I --> N
-        N --> O["Hybrid retrieval:<br/>vec KNN + BM25, chat-filtered"]
+        G --> H["Load Segment rows for chat"]
+        H --> I["Gate EACH segment summary:<br/>orientation → all injected<br/>else cosine_sim ≥ 0.5"]
+        I --> J["Raw tail → user/assistant pairs<br/>each capped 1200 chars"]
+        J --> O["Hybrid retrieval:<br/>vec KNN + BM25, chat-filtered"]
         O --> P["Score floors:<br/>vec sim ≥ 0.45 · BM25 ≥ 30% of top<br/>top 6, ≤800 chars each, id ≤ watermark"]
         P --> Q{hits found?}
         Q -->|yes| R["INJECT 'Relevant earlier exchanges'"]
@@ -39,7 +32,7 @@ flowchart TD
 
     W --> X["save_exchange:<br/>INSERT Context row<br/>chat.tokens += usage<br/>store_exchange → vec + BM25<br/>(skipped for meta-questions)"]
     X --> Y["SSE: debug_usage event<br/>prompt/completion/total tokens"]
-    Y --> Z["Background: maybe_compress<br/>if unsummarized ≥ 10:<br/>compress all but last 4<br/>→ new chat.summary + watermark"]
+    Y --> Z["Background: maybe_compress<br/>if unsummarized ≥ 10:<br/>embed questions → split at topic shifts<br/>→ one Segment per topic chunk"]
 ```
 
 ## Layers
@@ -47,14 +40,21 @@ flowchart TD
 | Layer | Mechanism | Purpose |
 |---|---|---|
 | System prompt | `SYSTEM_PROMPT` constant | Persona + topic-shift rules + memory clause |
-| Summary | `chat.summary`, gated by cosine sim / orientation regex | Gist of compressed history, injected only when relevant |
-| Raw tail | `Context` rows after watermark, ≤1200 chars/exchange | Recent exchanges verbatim — the coherence layer |
-| RAG hits | vec KNN (sim ≥ 0.45) + BM25 (≥ 30% of top), `id ≤ watermark`, ≤800 chars/hit, top 6 | Recall of older, already-summarized exchanges; may return zero |
+| Segment summaries | `segment` table, gated per segment by cosine sim / orientation regex | Gist of old topics, injected only when relevant |
+| Raw tail | `Context` rows after watermark (`max(legacy_wm, last segment end_id)`), ≤1200 chars/exchange | Recent exchanges verbatim — the coherence layer |
+| RAG hits | vec KNN (sim ≥ 0.45) + BM25 (≥ 30% of top), `id ≤ watermark`, ≤800 chars/hit, top 6 | Recall of older exchanges; may return zero |
 | Question | user query, last message | What qwen actually answers |
+
+## Compression (see `segment-compression.md`)
+
+`maybe_compress` runs after each answer: at ≥10 unsummarized rows it embeds
+each question in the compress range (all but last 4), splits where
+consecutive similarity < 0.4, merges groups < 2 rows, and writes one
+`Segment` per topic chunk — summaries from raw rows only, no chaining.
 
 ## Retrieval index rules
 
-- Meta/orientation questions (`INDEX_SKIP_RE`: "remember", "what did we", "our topics"…) are **never indexed** — not in vec, not in BM25
+- Meta/orientation questions (`INDEX_SKIP_RE`) are **never indexed** — not in vec, not in BM25
 - Vectors embed `Q: {question}\nA: {answer[:300]}` — question carries the topic, short answer prefix limits filler/hallucination noise
 - vec0 uses L2 distance on unit-norm embeddings → `cosine_sim = 1 − d²/2`; the 0.45 floor allows genuinely zero results
 
@@ -62,11 +62,7 @@ flowchart TD
 
 `debug: true` on the request emits two SSE events:
 
-1. `debug` (before streaming) — structured sections: system prompt, summary decision (injected/skipped + reason + similarity score), raw tail, RAG hits with candidate counts, question
+1. `debug` (before streaming) — structured sections: system prompt, per-segment gate decisions (label, sim, injected/skipped), raw tail, RAG hits with candidate counts, question
 2. `debug_usage` (after streaming) — real token counts: `prompt_eval_count`, `eval_count`, total
 
 Rendered as a labeled collapsible panel under the triggering user bubble, with a copy-to-clipboard button.
-
-## Feedback loop
-
-`maybe_compress` runs after each answer: once ≥10 unsummarized rows accumulate, all but the last 4 are compressed into `chat.summary` (chained summary-of-summary) and the watermark advances. The next `build_messages` then treats those rows as "old" — reachable only via the gated summary or RAG hits.

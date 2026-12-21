@@ -2,25 +2,33 @@
 
 Topics discussed while building the chat backend. Interview-prep reference.
 
+> **Status note (segment architecture):** the memory sections below were updated for the
+> segment architecture — per-topic `segment` rows with semantic boundaries
+> replace the single `chat.summary` blob. See `segment-compression.md` for the
+> current pipeline and `chat-stream-flow.md` for the request flow.
+
 ## Conversation memory architecture
 
 Three complementary layers, each with a different job:
 
 | Layer | Mechanism | Fidelity | Scope |
 |---|---|---|---|
-| Summary | rolling compression into `chat.summary` | gist only | everything old |
-| Raw tail | last exchanges after watermark | verbatim | recent ~10 |
-| Retrieval | vector search over all exchanges | verbatim | any age, relevance-picked |
+| Segment summaries | per-topic compression into `segment` rows | gist only | old topics, gated by relevance |
+| Raw tail | last exchanges after watermark | verbatim | recent ~4-10 |
+| Retrieval | vector + BM25 search over all exchanges | verbatim | any age, relevance-picked |
 
 Key insight: **nothing is deleted, only hidden from the prompt.** "Excluded" = not sent to the LLM this turn, not lost — DB keeps everything.
 
-### Rolling summarization (implemented)
+### Segment compression (implemented)
 
-- Trigger: ≥10 unsummarized Context rows (`COMPRESS_EVERY`)
-- Compress all but last `KEEP_RAW=4` into `chat.summary`
-- Watermark: `chat.last_summarized_context_id` — rows with `id <= watermark` are inside the summary
-- Next trigger ~6 turns later (10 - 4 kept raw)
-- Prompt fed: `old_summary + raw exchanges` — re-grounds in real text, reduces drift vs summary-of-summary
+- Trigger: ≥10 unsummarized Context rows (`SEGMENT_SIZE`)
+- Compress range = all but last `KEEP_RAW=4`
+- **Semantic boundaries**: embed each question, split where consecutive
+  cosine sim < `SHIFT_THRESHOLD` (0.4); groups < `MIN_SEG_ROWS` (2) merge
+- One `Segment` row + one summary LLM call **per topic chunk** —
+  summaries generated from raw rows only, no chaining → no drift accumulation
+- Watermark: `max(last_summarized_context_id, last segment's end_id)`
+- Details: `docs/segment-compression.md`
 
 ### Why summary alone isn't enough
 
@@ -54,19 +62,23 @@ Key insight: **nothing is deleted, only hidden from the prompt.** "Excluded" = n
 - `rowid` = implicit PK, used as join key to `context.id`
 - `distance` = computed at query time only (never stored); smaller = more similar
 - Default metric L2; `distance_metric=cosine` configurable
-- Column types: vector column + `+auxiliary` columns (metadata, queryable)
-- Upgrade path: `+chat_id INTEGER` auxiliary column → filter inside vec query, no overfetch hack
+- Column types: vector column + auxiliary columns (metadata, queryable)
+- `chat_id` stored as aux column → filtered inside the vec query (`WHERE chat_id = ?`) — no overfetch hack needed
 
 ### RAG-over-history flow (implemented)
 
 ```
-WRITE: Context.create → embed("Q:..A:..") → INSERT context_vec(rowid=context.id)
-READ:  embed(query) → KNN top-15 → filter chat_id in Python → top-3 → inject as system message
+WRITE: Context.create → embed("Q:..\nA:..[:300]") → INSERT context_vec(rowid=context.id, chat_id)
+       (skipped entirely for meta/orientation questions — INDEX_SKIP_RE)
+READ:  embed(query) → vec KNN (sim ≥ 0.45 floor, top 15 pool)
+       + BM25 keyword search (≥ 30% of top score)
+       → merge, dedupe, keep id ≤ watermark, top 6 → inject as system message
 ```
 
-- Overfetch k=15 then filter to current chat (vec0 can't filter by chat natively)
-- `k` is NOT a recency window — it's most-similar across ALL history
-- Dedupe overlap with raw tail (optional, currently accepted)
+- `chat_id` filter inside vec query — no global overfetch
+- Score floors allow zero results — junk can't force its way in
+- Meta-questions never indexed — they carry no topic content
+- Hits restricted to `id ≤ watermark` — no duplication with raw tail
 
 ## Tool calling / function calling (designed, not built)
 
