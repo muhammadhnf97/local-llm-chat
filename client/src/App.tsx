@@ -8,7 +8,7 @@ function Layout() {
   const closeSidebar = () => setSidebarOpen(false)
 
   return (
-    <div className="h-screen bg-zinc-50 text-zinc-900">
+    <div className="h-screen bg-cream text-zinc-900">
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/30 md:hidden"

@@ -84,12 +84,12 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-zinc-200 bg-white transition-transform duration-200 md:z-20 md:translate-x-0 ${
+      className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-white transition-transform duration-200 md:z-20 md:translate-x-0 ${
         open ? 'translate-x-0' : '-translate-x-full'
       }`}
     >
-      <div className="border-b border-zinc-200 px-5 py-4">
-        <h1 className="text-sm font-semibold tracking-tight">PicLabel</h1>
+      <div className="px-5 py-4">
+        <h1 className="text-sm font-semibold tracking-tight text-teal-deep">PicLabel</h1>
         <p className="mt-0.5 text-xs text-zinc-500">Local LLM chats</p>
       </div>
 
@@ -101,7 +101,7 @@ export default function Sidebar({
           className={({ isActive }) =>
             `mb-2 flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
               isActive
-                ? 'border-zinc-900 bg-zinc-900 text-white'
+                ? 'border-teal-deep bg-teal-soft text-white'
                 : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100'
             }`
           }
@@ -141,8 +141,8 @@ export default function Sidebar({
                 to={`/chat/${chat.chat_id}`}
                 onClick={onClose}
                 className={({ isActive }) =>
-                  `min-w-0 flex-1 rounded-lg px-3 py-2 ${
-                    isActive ? 'bg-zinc-900 text-white' : ''
+                  `min-w-0 flex-1 rounded-lg py-2 pl-3 pr-9 ${
+                    isActive ? 'bg-teal-soft/15 text-teal-deep' : ''
                   }`
                 }
               >

@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { getChatChatChatUuidGet } from '../client'
 import type { ChatDetail, Message } from '../client'
-import { ArrowUp, Bug, Check, Copy, PanelLeft, X } from 'lucide-react'
+import { ArrowUp, Bug, Check, Copy, PanelLeft, Tags, X } from 'lucide-react'
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
@@ -26,15 +26,15 @@ function formatTokens(n: number): string {
 
 interface DebugInfo {
   system_prompt: string
-  summary: {
+  summaries: {
+    label: string
+    text: string
+    similarity: number
     injected: boolean
     reason: string
-    similarity: number | null
-    threshold: number
-    orientation_match: boolean
-    text: string | null
-    counter_instruction?: boolean
-  }
+  }[]
+  orientation_match: boolean
+  threshold: number
   raw_tail: { question: string; answer: string }[]
   rag: {
     vector_candidates: number
@@ -54,13 +54,14 @@ function debugToText(d: DebugInfo): string {
     '=== system prompt ===',
     d.system_prompt,
     '',
-    `=== summary — ${
-      d.summary.injected ? `INJECTED (${d.summary.reason})` : `skipped (${d.summary.reason})`
-    } ===`,
-    `similarity: ${d.summary.similarity ?? 'n/a'} vs threshold ${d.summary.threshold}` +
-      (d.summary.orientation_match ? ' · orientation match' : '') +
-      (d.summary.counter_instruction ? ' · counter-instruction' : ''),
-    d.summary.text ?? '',
+    `=== summaries — ${d.summaries.filter((s) => s.injected).length}/${d.summaries.length} injected ===`,
+    ...(d.orientation_match ? ['orientation match'] : []),
+    `threshold: ${d.threshold}`,
+    ...d.summaries.flatMap((s) => [
+      `--- ${s.label} — ${s.injected ? `INJECTED (${s.reason})` : `skipped (${s.reason})`} — sim ${s.similarity} ---`,
+      s.text,
+      '',
+    ]),
     '',
     `=== raw tail — ${d.raw_tail.length} exchanges ===`,
     d.raw_tail.map(ex).join('\n\n'),
@@ -95,6 +96,64 @@ function DebugSection({
   )
 }
 
+function TopicsCard({
+  chat,
+  onNavigate,
+}: {
+  chat: ChatDetail | null
+  onNavigate?: () => void
+}) {
+  return (
+    <div className="no-scrollbar flex h-full flex-col gap-1 overflow-y-auto rounded-2xl bg-white p-4 shadow-sm">
+      <h3 className="px-1 pb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+        Topics
+      </h3>
+      {!chat || chat.segments.length === 0 ? (
+        <p className="px-1 text-sm text-zinc-400">No topics yet</p>
+      ) : (
+        <div className="flex flex-col items-start gap-2.5">
+          {[...chat.segments].reverse().map((s) => {
+            const short =
+              s.summary.length > 44
+                ? s.summary.slice(0, 44).trimEnd() + '…'
+                : s.summary
+            const d = new Date(s.start_time)
+            const hhmm = `${String(d.getHours()).padStart(2, '0')}.${String(d.getMinutes()).padStart(2, '0')}`
+            return (
+              <div
+                key={s.start_id}
+                className="group relative flex w-full items-center gap-1.5"
+              >
+                <button
+                  onClick={() => {
+                    document
+                      .getElementById(`ex-${s.start_idx}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    onNavigate?.()
+                  }}
+                  className="block w-fit max-w-44 cursor-pointer truncate rounded-full bg-teal-mist px-3 py-1.5 text-xs text-teal-deep ring-1 ring-teal-soft/40 hover:bg-teal-soft/30"
+                >
+                  {short}
+                </button>
+                <span className="shrink-0 text-[10px] tabular-nums text-zinc-400">
+                  {hhmm}
+                </span>
+                <div className="pointer-events-none absolute left-0 top-full z-20 mt-1.5 hidden w-full rounded-lg bg-zinc-900 px-3 py-2 text-xs leading-relaxed text-zinc-100 shadow-lg group-hover:block">
+                  {s.summary}
+                  <span className="mt-1 block text-zinc-400">
+                    exchanges {s.start_id}–{s.end_id} ·{' '}
+                    {timeAgo(s.created_at)}
+                  </span>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function ChatPage({
   onOpenSidebar,
 }: {
@@ -115,9 +174,18 @@ export default function ChatPage({
     ({ index: number } & DebugInfo) | null
   >(null)
   const [copiedDebug, setCopiedDebug] = useState(false)
+  const [topicsOpen, setTopicsOpen] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const stickToBottom = useRef(true)
   const smoothScroll = useRef(false)
+
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 84)}px`
+  }, [input])
 
   useEffect(() => {
     async function load() {
@@ -249,7 +317,7 @@ export default function ChatPage({
   return (
     <div className="flex h-full flex-col">
       <div className="relative flex-1 min-h-0">
-        <header className="absolute inset-x-0 top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 md:px-6">
+        <header className="absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-white px-4 py-3 md:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               onClick={onOpenSidebar}
@@ -258,11 +326,22 @@ export default function ChatPage({
             >
               <PanelLeft size={18} />
             </button>
-            <h2 className="truncate text-sm font-medium text-zinc-800">
+            <h2 className="truncate text-sm font-medium text-teal-deep">
               {chat?.title || (uuid ? '…' : 'New chat')}
             </h2>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={() => setTopicsOpen((v) => !v)}
+              className={`rounded-lg p-1.5 lg:hidden ${
+                topicsOpen
+                  ? 'bg-teal-soft/20 text-teal-deep'
+                  : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600'
+              }`}
+              title="Topics"
+            >
+              <Tags size={16} />
+            </button>
             <button
               onClick={() => {
                 const next = !debugMode
@@ -290,8 +369,9 @@ export default function ChatPage({
           </div>
         </header>
 
+        <div className="flex h-full pt-16">
         <div
-          className="chat-bg h-full overflow-y-auto px-6 pb-6 pt-16"
+          className="chat-bg no-scrollbar h-full min-w-0 flex-1 overflow-y-auto px-6 pb-6"
           onScroll={(e) => {
             const el = e.currentTarget
             stickToBottom.current =
@@ -304,10 +384,10 @@ export default function ChatPage({
           {!loading && messages.length === 0 && (
             <div className="flex h-full items-center justify-center">
               <div className="text-center">
-                <h2 className="text-lg font-medium text-zinc-700">
+                <h2 className="text-lg font-medium text-zinc-800">
                   {uuid ? 'Empty conversation' : 'New chat'}
                 </h2>
-                <p className="mt-1 text-sm text-zinc-400">
+                <p className="mt-1 text-sm text-zinc-500">
                   Ask anything — qwen is listening
                 </p>
               </div>
@@ -330,20 +410,24 @@ export default function ChatPage({
               const isUser = msg.role === 'user'
               const isThinking = msg.role === 'assistant' && !msg.content
               return (
-                <div key={i} className="flex flex-col gap-2">
+                <div
+                  key={i}
+                  id={isUser ? `ex-${Math.floor(i / 2)}` : undefined}
+                  className={`flex flex-col gap-2 ${isUser ? 'scroll-mt-20' : ''}`}
+                >
                   <div
                     className={`flex items-start gap-2.5 ${isThinking ? 'thinking-fade' : ''} ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
                   >
                   <div
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
-                      isUser ? 'bg-zinc-900 text-white' : 'bg-emerald-600 text-white'
+                      isUser ? 'bg-teal-soft text-white' : 'bg-zinc-300 text-zinc-700'
                     }`}
                   >
                     {isUser ? 'U' : 'P'}
                   </div>
                   <div
                     className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                      isUser ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-900'
+                      isUser ? 'bg-teal-soft text-white' : 'bg-white text-zinc-900 ring-1 ring-zinc-200'
                     }`}
                   >
                     {msg.role === 'assistant' && !msg.content ? (
@@ -372,8 +456,9 @@ export default function ChatPage({
                       <summary className="flex cursor-pointer select-none items-center justify-between font-medium text-amber-800">
                         <span>
                           debug — {debugInfo.raw_tail.length} tail ·{' '}
-                          {debugInfo.rag.shown} rag · summary{' '}
-                          {debugInfo.summary.injected ? 'injected' : 'skipped'}
+                          {debugInfo.rag.shown} rag ·{' '}
+                          {debugInfo.summaries.filter((s) => s.injected).length}/
+                          {debugInfo.summaries.length} summaries
                         </span>
                         <button
                           onClick={async (e) => {
@@ -394,32 +479,37 @@ export default function ChatPage({
                       </summary>
                       <div className="mt-2 space-y-3">
                         <DebugSection title="system prompt">
-                          <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700">
+                          <pre className="whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700">
                             {debugInfo.system_prompt}
                           </pre>
                         </DebugSection>
 
                         <DebugSection
-                          title={`summary — ${
-                            debugInfo.summary.injected
-                              ? `INJECTED (${debugInfo.summary.reason})`
-                              : `skipped (${debugInfo.summary.reason})`
-                          }`}
+                          title={`summaries — ${debugInfo.summaries.filter((s) => s.injected).length}/${debugInfo.summaries.length} injected${debugInfo.orientation_match ? ' · orientation' : ''}`}
                         >
                           <p className="text-zinc-500">
-                            similarity:{' '}
-                            {debugInfo.summary.similarity ?? 'n/a'} vs
-                            threshold {debugInfo.summary.threshold}
-                            {debugInfo.summary.orientation_match &&
-                              ' · orientation match'}
-                            {debugInfo.summary.counter_instruction &&
-                              ' · counter-instruction added'}
+                            threshold {debugInfo.threshold}
                           </p>
-                          {debugInfo.summary.text && (
-                            <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700">
-                              {debugInfo.summary.text}
-                            </pre>
-                          )}
+                          {debugInfo.summaries.map((s, j) => (
+                            <div key={j} className="mt-2">
+                              <p
+                                className={`font-medium ${
+                                  s.injected
+                                    ? 'text-emerald-700'
+                                    : 'text-zinc-400'
+                                }`}
+                              >
+                                {s.label} —{' '}
+                                {s.injected
+                                  ? `INJECTED (${s.reason})`
+                                  : `skipped (${s.reason})`}{' '}
+                                · sim {s.similarity}
+                              </p>
+                              <pre className="mt-0.5 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700">
+                                {s.text}
+                              </pre>
+                            </div>
+                          ))}
                         </DebugSection>
 
                         <DebugSection
@@ -428,7 +518,7 @@ export default function ChatPage({
                           {debugInfo.raw_tail.map((ex, j) => (
                             <pre
                               key={j}
-                              className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700"
+                              className="mt-1 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700"
                             >
                               {`Q: ${ex.question}\nA: ${ex.answer}`}
                             </pre>
@@ -441,7 +531,7 @@ export default function ChatPage({
                           {debugInfo.rag.exchanges.map((ex, j) => (
                             <pre
                               key={j}
-                              className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700"
+                              className="mt-1 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700"
                             >
                               {`Q: ${ex.question}\nA: ${ex.answer}`}
                             </pre>
@@ -449,7 +539,7 @@ export default function ChatPage({
                         </DebugSection>
 
                         <DebugSection title="question">
-                          <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-700">
+                          <pre className="whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700">
                             {debugInfo.question}
                           </pre>
                         </DebugSection>
@@ -477,11 +567,16 @@ export default function ChatPage({
             <div ref={bottomRef} />
           </div>
         </div>
+        <aside className="hidden w-72 shrink-0 p-4 lg:block">
+          <TopicsCard chat={chat} />
+        </aside>
+        </div>
       </div>
 
-      <div className="border-t border-zinc-200 bg-white px-6 py-4">
-        <div className="mx-auto flex max-w-3xl items-end gap-2">
+      <div className="chat-bg px-6 py-4">
+        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl bg-white p-2 shadow-sm">
           <textarea
+            ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -492,15 +587,39 @@ export default function ChatPage({
             }}
             placeholder="Message PicLabel…"
             rows={1}
-            className="flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:border-zinc-400"
+            className="no-scrollbar flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:border-teal-soft"
           />
           <button
             onClick={send}
             disabled={sending || !input.trim()}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors hover:bg-zinc-700 disabled:opacity-40"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-soft text-white transition-colors hover:bg-teal-deep disabled:opacity-40"
           >
             <ArrowUp size={16} />
           </button>
+        </div>
+      </div>
+
+      {topicsOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/30 lg:hidden"
+          onClick={() => setTopicsOpen(false)}
+        />
+      )}
+      <div
+        className={`fixed inset-y-0 right-0 z-50 flex w-72 flex-col bg-white p-4 shadow-xl transition-transform duration-200 lg:hidden ${
+          topicsOpen ? 'translate-x-0' : 'translate-x-full'
+        }`}
+      >
+        <div className="mb-2 flex justify-end">
+          <button
+            onClick={() => setTopicsOpen(false)}
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1">
+          <TopicsCard chat={chat} onNavigate={() => setTopicsOpen(false)} />
         </div>
       </div>
     </div>

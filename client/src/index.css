@@ -1,6 +1,18 @@
 @import "tailwindcss";
 @import "highlight.js/styles/github-dark.css";
 
+@theme {
+  --color-cream: #fae7cb;
+  --color-cream-light: #fdf1de;
+  --color-teal-soft: #59b292;
+  --color-teal-deep: #467a68;
+  --color-teal-mist: #d9ece3;
+  --color-sun: #ffc94d;
+  --color-coral: #fa6781;
+  --color-coral-deep: #d14d68;
+  --color-coral-soft: #fbdde4;
+}
+
 .typing-dot {
   animation: typing-blink 1.2s infinite;
 }
@@ -105,8 +117,15 @@
   border-color: #d4d4d8;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .chat-bg {
-  background-color: #faf7f2;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32' viewBox='0 0 64 32' preserveAspectRatio='none'%3E%3Crect width='64' height='32' fill='%23faf7f2'/%3E%3Cpath d='M-64 8L0 8M0 8L64 8M64 8L128 8' fill='none' stroke='%23cfc4b0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='0 16' stroke-opacity='0.5'/%3E%3Cpath d='M-64 24L0 24M0 24L64 24M64 24L128 24' fill='none' stroke='%23d8c8ae' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='0 16' stroke-opacity='0.5'/%3E%3C/svg%3E");
+  background-color: #fae7cb;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32' viewBox='0 0 64 32' preserveAspectRatio='none'%3E%3Crect width='64' height='32' fill='%23fae7cb'/%3E%3Cpath d='M-64 8L0 8M0 8L64 8M64 8L128 8' fill='none' stroke='%23e3c49c' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='0 16' stroke-opacity='0.5'/%3E%3Cpath d='M-64 24L0 24M0 24L64 24M64 24L128 24' fill='none' stroke='%23d9b98d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='0 16' stroke-opacity='0.5'/%3E%3C/svg%3E");
   background-size: 64px 32px;
 }

@@ -46,6 +46,10 @@ export type ChatDetail = {
      * Messages
      */
     messages: Array<Message>;
+    /**
+     * Segments
+     */
+    segments: Array<SegmentInfo>;
 };
 
 /**
@@ -60,6 +64,10 @@ export type ChatRequest = {
      * Chat Id
      */
     chat_id?: string | null;
+    /**
+     * Debug
+     */
+    debug?: boolean;
 };
 
 /**
@@ -134,6 +142,40 @@ export type Message = {
      * Content
      */
     content: string;
+};
+
+/**
+ * SegmentInfo
+ */
+export type SegmentInfo = {
+    /**
+     * Start Id
+     */
+    start_id: number;
+    /**
+     * End Id
+     */
+    end_id: number;
+    /**
+     * Start Idx
+     */
+    start_idx: number;
+    /**
+     * End Idx
+     */
+    end_idx: number;
+    /**
+     * Start Time
+     */
+    start_time: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Created At
+     */
+    created_at: string;
 };
 
 /**
