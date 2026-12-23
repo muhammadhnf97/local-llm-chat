@@ -3,14 +3,8 @@
 
 @theme {
   --color-cream: #fae7cb;
-  --color-cream-light: #fdf1de;
   --color-teal-soft: #59b292;
   --color-teal-deep: #467a68;
-  --color-teal-mist: #d9ece3;
-  --color-sun: #ffc94d;
-  --color-coral: #fa6781;
-  --color-coral-deep: #d14d68;
-  --color-coral-soft: #fbdde4;
 }
 
 .typing-dot {

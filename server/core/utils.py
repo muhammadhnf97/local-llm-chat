@@ -2,8 +2,9 @@ import asyncio
 import re
 
 from core.embed import embed
-from core.llm import llm_response
+from core.llm import MODEL, llm_response
 from models.context import Chat, Context
+from models.llm import default_model
 from models.segment import Segment
 
 MAX_SUMMARY_CHARS = 2000
@@ -57,7 +58,9 @@ async def _compress_group(chat: Chat, rows: list[Context]) -> int:
         f"Q: {_strip_code(r.question)}\nA: {_strip_code(r.answer)}"
         for r in rows
     )
-    summary, used = await llm_response([
+    model = await default_model()
+    summary, used = await llm_response(
+        [
         {
             "role": "system",
             "content": (
@@ -72,7 +75,9 @@ async def _compress_group(chat: Chat, rows: list[Context]) -> int:
             "role": "user",
             "content": f"Exchanges:\n{old_text}\n\nWrite the summary.",
         },
-    ])
+        ],
+        model=model.name if model else MODEL,
+    )
     await Segment.create(
         chat=chat,
         start_id=rows[0].id,

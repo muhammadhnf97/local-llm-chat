@@ -10,8 +10,10 @@ from core.embed import embed
 from core.llm import llm_response, llm_stream
 from core.search import search_keywords
 from core.rag import search_exchange, store_exchange, delete_exchanges
+from routers.models import default_model_name
 from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, cosine_sim, maybe_compress
 from models.context import Chat, Context
+from models.llm import LLMModel
 from models.segment import Segment
 from schema.chat import (
     ChatDeleteResponse,
@@ -25,16 +27,13 @@ from schema.chat import (
 router = APIRouter(tags=["chat"])
 
 SYSTEM_PROMPT = (
-    "Adopt a skeptical, logical, and brutally honest. Challenge my assumptions, "
-    "prioritize facts over agreement, and be harsh but fair. Avoid unnecessary "
-    "repetition and get straight to the point. Talk in english. "
-    "The conversation may shift topics: carry forward only context relevant "
-    "to my current message, and do not force earlier topics into unrelated "
-    "questions. If I move on from a subject, follow my lead. "
-    "You have no internet access and a knowledge cutoff; for time-sensitive "
-    "information, state what you know and its date, and recommend verifying. "
-    "You can see this conversation's stored history in the provided context; "
-    "answer only from it, and say so plainly if it is insufficient."
+    "Reply in English. If you are not sure about a fact, say so instead of guessing. "
+    "Use earlier context only when it is relevant to my current message, and "
+    "never force old topics into unrelated questions. If I move on, follow my lead. "
+    "When I ask about our earlier conversation, answer only from the history "
+    "provided and say plainly if it is insufficient. "
+    "If the answer already exists in the provided context, find another answer as additional of previous answer "
+    "For general questions, answer normally from your own knowledge."
 )
 SEGMENT_SIZE = 10  # compress when this many unsummarized rows accumulate
 KEEP_RAW = 4       # always keep this many recent exchanges unsummarized
@@ -69,7 +68,9 @@ async def resolve_chat(chat_id: uuid.UUID | None, query: str) -> Chat:
     )
 
 
-async def build_messages(chat: Chat, query: str) -> tuple[list[dict], dict]:
+async def build_messages(
+    chat: Chat, query: str, model_prompt: str | None = None
+) -> tuple[list[dict], dict]:
     """Assemble the prompt; also return a structured debug description of
     which sections were injected and why."""
     segments = await Segment.filter(chat=chat).order_by("end_id")
@@ -81,6 +82,8 @@ async def build_messages(chat: Chat, query: str) -> tuple[list[dict], dict]:
     ).order_by("id")
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if model_prompt:
+        messages.append({"role": "system", "content": model_prompt})
 
     query_vec = await asyncio.to_thread(embed, query)
     is_orientation = bool(ORIENTATION_RE.search(query))
@@ -177,7 +180,8 @@ async def build_messages(chat: Chat, query: str) -> tuple[list[dict], dict]:
 
     messages.append({"role": "user", "content": query})
     debug = {
-        "system_prompt": SYSTEM_PROMPT,
+        "system_prompt": SYSTEM_PROMPT
+        + (f"\n\n[model prompt]\n{model_prompt}" if model_prompt else ""),
         "summaries": summaries_debug,
         "orientation_match": is_orientation,
         "threshold": SUMMARY_SIM_THRESHOLD,
@@ -207,9 +211,13 @@ async def save_exchange(chat: Chat, query: str, answer: str, used: int):
 async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
     """Send a message. Omit chat_id to start a new conversation."""
     chat = await resolve_chat(body.chat_id, body.query)
-    messages, _ = await build_messages(chat, body.query)
+    model = body.model or await default_model_name()
+    llm_model = await LLMModel.get_or_none(name=model)
+    messages, _ = await build_messages(
+        chat, body.query, llm_model.prompt if llm_model else None
+    )
 
-    answer, used = await llm_response(messages)
+    answer, used = await llm_response(messages, model=model, think=body.think)
     await save_exchange(chat, body.query, answer, used)
     background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
 
@@ -220,7 +228,11 @@ async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
 async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     """Same as /chat but streams answer tokens via SSE."""
     chat = await resolve_chat(body.chat_id, body.query)
-    messages, debug = await build_messages(chat, body.query)
+    model = body.model or await default_model_name()
+    llm_model = await LLMModel.get_or_none(name=model)
+    messages, debug = await build_messages(
+        chat, body.query, llm_model.prompt if llm_model else None
+    )
 
     async def events():
         if body.debug:
@@ -229,10 +241,12 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
         usage = 0
         prompt_tokens = 0
         completion_tokens = 0
-        async for ev in llm_stream(messages):
+        async for ev in llm_stream(messages, model=model, think=body.think):
             if "token" in ev:
                 parts.append(ev["token"])
                 yield f"data: {json.dumps({'token': ev['token']})}\n\n"
+            elif "thinking" in ev:
+                yield f"data: {json.dumps({'thinking': ev['thinking']})}\n\n"
             else:
                 usage = ev["usage"]
                 prompt_tokens = ev["prompt_tokens"]

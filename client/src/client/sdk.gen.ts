@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetTrafficTrafficGetData, GetTrafficTrafficGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ReadRootGetData, ReadRootGetResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses } from './types.gen';
+import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetTrafficTrafficGetData, GetTrafficTrafficGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetResponses, ReadRootGetData, ReadRootGetResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -74,6 +74,32 @@ export const getChatChatChatUuidGet = <ThrowOnError extends boolean = false>(opt
  */
 export const updateChatChatChatUuidPatch = <ThrowOnError extends boolean = false>(options: Options<UpdateChatChatChatUuidPatchData, ThrowOnError>): RequestResult<UpdateChatChatChatUuidPatchResponses, UpdateChatChatChatUuidPatchErrors, ThrowOnError> => (options.client ?? client).patch<UpdateChatChatChatUuidPatchResponses, UpdateChatChatChatUuidPatchErrors, ThrowOnError>({
     url: '/chat/{chat_uuid}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Models
+ *
+ * Sync from Ollama, then return stored models.
+ */
+export const listModelsModelsGet = <ThrowOnError extends boolean = false>(options?: Options<ListModelsModelsGetData, ThrowOnError>): RequestResult<ListModelsModelsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListModelsModelsGetResponses, unknown, ThrowOnError>({ url: '/models', ...options });
+
+/**
+ * Sync Models Endpoint
+ *
+ * Manual Ollama check — pull model list + capabilities into the DB.
+ */
+export const syncModelsEndpointModelsSyncPost = <ThrowOnError extends boolean = false>(options?: Options<SyncModelsEndpointModelsSyncPostData, ThrowOnError>): RequestResult<SyncModelsEndpointModelsSyncPostResponses, unknown, ThrowOnError> => (options?.client ?? client).post<SyncModelsEndpointModelsSyncPostResponses, unknown, ThrowOnError>({ url: '/models/sync', ...options });
+
+/**
+ * Update Model
+ */
+export const updateModelModelsNamePatch = <ThrowOnError extends boolean = false>(options: Options<UpdateModelModelsNamePatchData, ThrowOnError>): RequestResult<UpdateModelModelsNamePatchResponses, UpdateModelModelsNamePatchErrors, ThrowOnError> => (options.client ?? client).patch<UpdateModelModelsNamePatchResponses, UpdateModelModelsNamePatchErrors, ThrowOnError>({
+    url: '/models/{name}',
     ...options,
     headers: {
         'Content-Type': 'application/json',

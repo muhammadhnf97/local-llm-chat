@@ -7,7 +7,8 @@ import {
   updateChatChatChatUuidPatch,
 } from '../client'
 import type { ChatSummary } from '../client'
-import { MessageSquare, MoreHorizontal, Pencil, SquarePen, Trash2 } from 'lucide-react'
+import { MessageSquare, MoreHorizontal, Pencil, Settings, SquarePen, Trash2 } from 'lucide-react'
+import SettingsModal from './SettingsModal'
 
 const MENU_HEIGHT = 88 // approx px for rename+delete menu
 
@@ -23,6 +24,7 @@ export default function Sidebar({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
@@ -88,9 +90,18 @@ export default function Sidebar({
         open ? 'translate-x-0' : '-translate-x-full'
       }`}
     >
-      <div className="px-5 py-4">
-        <h1 className="text-sm font-semibold tracking-tight text-teal-deep">PicLabel</h1>
-        <p className="mt-0.5 text-xs text-zinc-500">Local LLM chats</p>
+      <div className="flex items-start justify-between px-5 py-4">
+        <div>
+          <h1 className="text-sm font-semibold tracking-tight text-teal-deep">PicLabel</h1>
+          <p className="mt-0.5 text-xs text-zinc-500">Local LLM chats</p>
+        </div>
+        <button
+          onClick={() => setSettingsOpen(true)}
+          className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600"
+          title="Settings"
+        >
+          <Settings size={16} />
+        </button>
       </div>
 
       <div className="p-2">
@@ -200,6 +211,12 @@ export default function Sidebar({
               </button>
             </div>
           </>,
+          document.body
+        )}
+
+      {settingsOpen &&
+        createPortal(
+          <SettingsModal open onClose={() => setSettingsOpen(false)} />,
           document.body
         )}
     </aside>

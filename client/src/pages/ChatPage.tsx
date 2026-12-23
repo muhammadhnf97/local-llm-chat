@@ -3,9 +3,10 @@ import { useNavigate, useParams } from 'react-router'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { getChatChatChatUuidGet } from '../client'
-import type { ChatDetail, Message } from '../client'
-import { ArrowUp, Bug, Check, Copy, PanelLeft, Tags, X } from 'lucide-react'
+import { getChatChatChatUuidGet, listModelsModelsGet } from '../client'
+import type { ChatDetail, Message, ModelInfo } from '../client'
+import { Bug, Check, Copy, PanelLeft, Tags, X } from 'lucide-react'
+import ModelSelect from '../components/ModelSelect'
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
@@ -166,6 +167,8 @@ function TopicsCard({
   )
 }
 
+const SHOW_TOPICS = false // hide segment panel; flip to true to restore
+
 export default function ChatPage({
   onOpenSidebar,
 }: {
@@ -176,6 +179,12 @@ export default function ChatPage({
   const [chat, setChat] = useState<ChatDetail | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
+  const [thinkEnabled, setThinkEnabled] = useState(false)
+  const [thinking, setThinking] = useState('')
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [selectedModel, setSelectedModel] = useState(
+    () => localStorage.getItem('piclabel-model') ?? ''
+  )
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -191,6 +200,22 @@ export default function ChatPage({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const stickToBottom = useRef(true)
   const smoothScroll = useRef(false)
+
+  useEffect(() => {
+    listModelsModelsGet().then(({ data }) => {
+      if (!data) return
+      setModels(data)
+      setSelectedModel((cur) => {
+        if (cur && data.some((m) => m.name === cur)) return cur
+        const def = data.find((m) => m.is_default) ?? data[0]
+        return def?.name ?? ''
+      })
+    })
+  }, [])
+
+  useEffect(() => {
+    localStorage.setItem('piclabel-model', selectedModel)
+  }, [selectedModel])
 
   useEffect(() => {
     const el = textareaRef.current
@@ -241,10 +266,16 @@ export default function ChatPage({
     if (data) setChat(data)
   }
 
+  const thinkSupported =
+    models.find((m) => m.name === selectedModel)?.capabilities.includes(
+      'thinking'
+    ) ?? true
+
   async function send() {
     const query = input.trim()
     if (!query || sending) return
     setInput('')
+    setThinking('')
     setSending(true)
     const userIndex = messages.length
     stickToBottom.current = true
@@ -263,6 +294,8 @@ export default function ChatPage({
           query,
           chat_id: uuid ?? null,
           debug: debugMode,
+          think: thinkEnabled && thinkSupported,
+          model: selectedModel || null,
         }),
       })
       if (res.status === 404) {
@@ -296,6 +329,8 @@ export default function ChatPage({
             setDebugInfo((d) =>
               d ? { ...d, usage: data.debug_usage } : d
             )
+          } else if (data.thinking) {
+            setThinking((t) => t + data.thinking)
           } else if (data.token) {
             setMessages((m) => {
               const copy = [...m]
@@ -343,6 +378,7 @@ export default function ChatPage({
             </h2>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {SHOW_TOPICS && (
             <button
               onClick={() => setTopicsOpen((v) => !v)}
               className={`rounded-lg p-1.5 lg:hidden ${
@@ -354,6 +390,7 @@ export default function ChatPage({
             >
               <Tags size={16} />
             </button>
+            )}
             <button
               onClick={() => {
                 const next = !debugMode
@@ -444,7 +481,8 @@ export default function ChatPage({
                   >
                     {msg.role === 'assistant' && !msg.content ? (
                       <span className="text-zinc-500">
-                        qwen is thinking
+                        {(selectedModel || 'model').split('/').pop()} is
+                        thinking
                         <span className="typing-dot">.</span>
                         <span className="typing-dot">.</span>
                         <span className="typing-dot">.</span>
@@ -463,6 +501,21 @@ export default function ChatPage({
                     )}
                   </div>
                   </div>
+                  {i === messages.length - 1 &&
+                    msg.role === 'assistant' &&
+                    thinking && (
+                      <details
+                        open={sending}
+                        className="ml-10 rounded-lg bg-zinc-100 px-3 py-2 text-xs text-zinc-500"
+                      >
+                        <summary className="cursor-pointer select-none font-medium">
+                          thinking…
+                        </summary>
+                        <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap">
+                          {thinking}
+                        </p>
+                      </details>
+                    )}
                   {isUser && debugInfo?.index === i && (
                     <details className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs">
                       <summary className="flex cursor-pointer select-none items-center justify-between font-medium text-amber-800">
@@ -579,14 +632,24 @@ export default function ChatPage({
             <div ref={bottomRef} />
           </div>
         </div>
+        {SHOW_TOPICS && (
         <aside className="hidden w-72 shrink-0 p-4 lg:block">
           <TopicsCard chat={chat} />
         </aside>
+        )}
         </div>
       </div>
 
       <div className="chat-bg px-6 py-4">
         <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl bg-white p-2 shadow-sm">
+          <ModelSelect
+            models={models}
+            value={selectedModel}
+            onChange={setSelectedModel}
+            think={thinkEnabled}
+            onThinkChange={setThinkEnabled}
+          />
+          <div className="flex min-w-0 flex-1 items-end gap-2">
           <textarea
             ref={textareaRef}
             value={input}
@@ -597,26 +660,21 @@ export default function ChatPage({
                 send()
               }
             }}
-            placeholder="Message PicLabel…"
+            placeholder="Message PicLabel… (Enter to send)"
             rows={1}
             className="no-scrollbar flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:border-teal-soft"
           />
-          <button
-            onClick={send}
-            disabled={sending || !input.trim()}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-soft text-white transition-colors hover:bg-teal-deep disabled:opacity-40"
-          >
-            <ArrowUp size={16} />
-          </button>
+          </div>
         </div>
       </div>
 
-      {topicsOpen && (
+      {SHOW_TOPICS && topicsOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/30 lg:hidden"
           onClick={() => setTopicsOpen(false)}
         />
       )}
+      {SHOW_TOPICS && (
       <div
         className={`fixed inset-y-0 right-0 z-50 flex w-72 flex-col bg-white p-4 shadow-xl transition-transform duration-200 lg:hidden ${
           topicsOpen ? 'translate-x-0' : 'translate-x-full'
@@ -634,6 +692,7 @@ export default function ChatPage({
           <TopicsCard chat={chat} onNavigate={() => setTopicsOpen(false)} />
         </div>
       </div>
+      )}
     </div>
   )
 }

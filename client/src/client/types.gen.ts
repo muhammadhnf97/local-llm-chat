@@ -68,6 +68,14 @@ export type ChatRequest = {
      * Debug
      */
     debug?: boolean;
+    /**
+     * Think
+     */
+    think?: boolean;
+    /**
+     * Model
+     */
+    model?: string | null;
 };
 
 /**
@@ -142,6 +150,50 @@ export type Message = {
      * Content
      */
     content: string;
+};
+
+/**
+ * ModelInfo
+ */
+export type ModelInfo = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Capabilities
+     */
+    capabilities: Array<string>;
+    /**
+     * Prompt
+     */
+    prompt: string | null;
+    /**
+     * Is Default
+     */
+    is_default: boolean;
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+};
+
+/**
+ * ModelUpdate
+ */
+export type ModelUpdate = {
+    /**
+     * Is Default
+     */
+    is_default?: boolean | null;
+    /**
+     * Enabled
+     */
+    enabled?: boolean | null;
+    /**
+     * Prompt
+     */
+    prompt?: string | null;
 };
 
 /**
@@ -361,6 +413,72 @@ export type UpdateChatChatChatUuidPatchResponses = {
 };
 
 export type UpdateChatChatChatUuidPatchResponse = UpdateChatChatChatUuidPatchResponses[keyof UpdateChatChatChatUuidPatchResponses];
+
+export type ListModelsModelsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/models';
+};
+
+export type ListModelsModelsGetResponses = {
+    /**
+     * Response List Models Models Get
+     *
+     * Successful Response
+     */
+    200: Array<ModelInfo>;
+};
+
+export type ListModelsModelsGetResponse = ListModelsModelsGetResponses[keyof ListModelsModelsGetResponses];
+
+export type SyncModelsEndpointModelsSyncPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/models/sync';
+};
+
+export type SyncModelsEndpointModelsSyncPostResponses = {
+    /**
+     * Response Sync Models Endpoint Models Sync Post
+     *
+     * Successful Response
+     */
+    200: Array<ModelInfo>;
+};
+
+export type SyncModelsEndpointModelsSyncPostResponse = SyncModelsEndpointModelsSyncPostResponses[keyof SyncModelsEndpointModelsSyncPostResponses];
+
+export type UpdateModelModelsNamePatchData = {
+    body: ModelUpdate;
+    path: {
+        /**
+         * Name
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/models/{name}';
+};
+
+export type UpdateModelModelsNamePatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateModelModelsNamePatchError = UpdateModelModelsNamePatchErrors[keyof UpdateModelModelsNamePatchErrors];
+
+export type UpdateModelModelsNamePatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: ModelInfo;
+};
+
+export type UpdateModelModelsNamePatchResponse = UpdateModelModelsNamePatchResponses[keyof UpdateModelModelsNamePatchResponses];
 
 export type GetTrafficTrafficGetData = {
     body?: never;

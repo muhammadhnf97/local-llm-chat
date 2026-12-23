@@ -2,23 +2,38 @@ from collections.abc import AsyncIterator
 
 from ollama import AsyncClient
 
-MODEL = "qwen2.5:7b"
+MODEL = "qwen3.5:4b-mlx"
 
 
-async def llm_response(messages: list[dict]) -> tuple[str, int]:
+def _think_kwargs(think: bool) -> dict:
+    # thinking models default to ON in Ollama — must pass false explicitly
+    return {"think": think}
+
+
+async def llm_response(
+    messages: list[dict],
+    model: str = MODEL,
+    think: bool = False,
+) -> tuple[str, int]:
     client = AsyncClient()
-    response = await client.chat(model=MODEL, messages=messages)
+    response = await client.chat(
+        model=model, messages=messages, **_think_kwargs(think)
+    )
     usage = (
         getattr(response, "prompt_eval_count", 0) or 0
     ) + (getattr(response, "eval_count", 0) or 0)
     return response["message"]["content"], usage
 
 
-async def llm_stream(messages: list[dict]) -> AsyncIterator[dict]:
-    """Yields {"token": str} chunks, then a final {"usage": int}."""
+async def llm_stream(
+    messages: list[dict],
+    model: str = MODEL,
+    think: bool = False,
+) -> AsyncIterator[dict]:
+    """Yields {"token": str} / {"thinking": str} chunks, then {"usage": int}."""
     client = AsyncClient()
     async for chunk in await client.chat(
-        model=MODEL, messages=messages, stream=True
+        model=model, messages=messages, stream=True, **_think_kwargs(think)
     ):
         if chunk.get("done"):
             yield {
@@ -28,6 +43,10 @@ async def llm_stream(messages: list[dict]) -> AsyncIterator[dict]:
                 "completion_tokens": chunk.get("eval_count") or 0,
             }
             continue
-        content = chunk["message"]["content"]
+        msg = chunk["message"]
+        thinking = msg.get("thinking")
+        if thinking:
+            yield {"thinking": thinking}
+        content = msg.get("content")
         if content:
             yield {"token": content}

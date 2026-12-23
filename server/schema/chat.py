@@ -7,6 +7,8 @@ class ChatRequest(BaseModel):
     query: str
     chat_id: uuid.UUID | None = None
     debug: bool = False
+    think: bool = False
+    model: str | None = None
 
 
 class ChatResponse(BaseModel):
