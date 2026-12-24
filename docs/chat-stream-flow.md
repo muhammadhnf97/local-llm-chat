@@ -1,6 +1,6 @@
 # PicLabel — Request Pipeline
 
-What happens between `POST /chat/stream` and qwen seeing the prompt.
+What happens between `POST /chat/stream` and the model seeing the prompt.
 
 ```mermaid
 flowchart TD
@@ -28,7 +28,7 @@ flowchart TD
     T --> U{debug flag?}
     U -->|yes| V["SSE: structured debug event<br/>→ labeled panel under user bubble"]
     U -->|no| W
-    V --> W["llm_stream → Ollama qwen<br/>SSE tokens → browser"]
+    V --> W["llm_stream → Ollama model<br/>SSE tokens → browser"]
 
     W --> X["save_exchange:<br/>INSERT Context row<br/>chat.tokens += usage<br/>store_exchange → vec + BM25<br/>(skipped for meta-questions)"]
     X --> Y["SSE: debug_usage event<br/>prompt/completion/total tokens"]
@@ -43,7 +43,7 @@ flowchart TD
 | Segment summaries | `segment` table, gated per segment by cosine sim / orientation regex | Gist of old topics, injected only when relevant |
 | Raw tail | `Context` rows after watermark (`max(legacy_wm, last segment end_id)`), ≤1200 chars/exchange | Recent exchanges verbatim — the coherence layer |
 | RAG hits | vec KNN (sim ≥ 0.45) + BM25 (≥ 30% of top), `id ≤ watermark`, ≤800 chars/hit, top 6 | Recall of older exchanges; may return zero |
-| Question | user query, last message | What qwen actually answers |
+| Question | user query, last message | What the model actually answers |
 
 ## Compression (see `segment-compression.md`)
 

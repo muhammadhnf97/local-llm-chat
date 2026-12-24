@@ -30,5 +30,5 @@
 ⬜ segment topic labels (ledger naming)
 ⬜ per-message classification (continuation/transition/return)
 ⬜ precedence/conflict policy
-⬜ num_ctx 8192 · stop button · model picker · 14B benchmark · eval set
+⬜ num_ctx 8192 · stop button · 14B benchmark · eval set
 ```

@@ -9,6 +9,9 @@ Local-first AI chat platform — React frontend + FastAPI backend + local LLM in
 - **Hybrid retrieval (RAG)** — exchanges embedded with `nomic-embed-text` (sqlite-vec) *and* keyword-searched with BM25, with similarity score floors; meta-questions are never indexed
 - **Debug mode** — opt-in panel showing exactly what is sent to the LLM: gated sections, similarity scores, and real token counts
 - **Streaming responses** — SSE token streaming from Ollama to the browser, rendered live
+- **Thinking mode** — opt-in reasoning stream for thinking-capable models, shown as a collapsible block
+- **Multi-model support** — models synced from Ollama into SQLite with capability detection (thinking/vision/tools); per-model prompts stack on top of the global system prompt; per-request model selection
+- **Image attachments** — upload or drag-and-drop images for vision-capable models; client-side 1MB resize, stored as files in `server/uploads/`, re-injected into context when the query references them
 - **Token tracking** — real usage counts (`prompt_eval_count`, `eval_count`) per exchange and per chat
 - **Chat management** — list, rename, delete conversations; full history per chat
 - **Typed API contract** — OpenAPI spec → TypeScript client generated via `@hey-api/openapi-ts`
@@ -22,7 +25,8 @@ Local-first AI chat platform — React frontend + FastAPI backend + local LLM in
 | API | FastAPI |
 | ORM | Tortoise ORM 1.x |
 | Database | SQLite (`server/database/piclabel.db`) |
-| LLM | Ollama — `qwen2.5:7b` (chat) |
+| LLM | Ollama — any pulled model (qwen3.5, dolphin3, roleplay fine-tunes…) |
+| Vision | Ollama `images` field — capability-gated per model |
 | Embeddings | Ollama — `nomic-embed-text` (768-dim) |
 | Vector search | sqlite-vec (`vec0` virtual table) + BM25 (bm25s) |
 | Streaming | Server-Sent Events (`text/event-stream`) |
@@ -62,8 +66,8 @@ client/
 
 ```bash
 # prerequisites: Ollama running with models pulled
-ollama pull qwen2.5:7b
-ollama pull nomic-embed-text
+ollama pull qwen3.5:4b-mlx   # chat model — pick any you like in the app
+ollama pull nomic-embed-text # embeddings (required)
 
 # backend
 cd server

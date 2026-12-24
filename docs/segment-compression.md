@@ -78,9 +78,9 @@ Next trigger: when rows after the newest `end_id` reach 10 again.
 
 | Call | Model | Frequency |
 |---|---|---|
-| Answer prompt | qwen2.5:7b | every message (1×) |
+| Answer prompt | selected chat model | every message (1×) |
 | Boundary embeddings | nomic-embed | per compression (~6-10 calls) |
-| Segment summaries | qwen2.5:7b | per compression, 1 per topic chunk |
+| Segment summaries | default model | per compression, 1 per topic chunk |
 
 ## Known limits
 
