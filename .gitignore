@@ -28,3 +28,4 @@ server/dataset/
 node_modules/
 dist/
 *.local
+uploads/

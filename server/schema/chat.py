@@ -9,6 +9,7 @@ class ChatRequest(BaseModel):
     debug: bool = False
     think: bool = False
     model: str | None = None
+    images: list[str] | None = None  # base64-encoded images for vision models
 
 
 class ChatResponse(BaseModel):
@@ -27,6 +28,7 @@ class ChatSummary(BaseModel):
 class Message(BaseModel):
     role: str
     content: str
+    images: list[str] | None = None  # data-URLs, user messages only
 
 
 class SegmentInfo(BaseModel):

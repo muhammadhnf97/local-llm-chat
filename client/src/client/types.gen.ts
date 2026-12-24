@@ -76,6 +76,10 @@ export type ChatRequest = {
      * Model
      */
     model?: string | null;
+    /**
+     * Images
+     */
+    images?: Array<string> | null;
 };
 
 /**
@@ -150,6 +154,10 @@ export type Message = {
      * Content
      */
     content: string;
+    /**
+     * Images
+     */
+    images?: Array<string> | null;
 };
 
 /**

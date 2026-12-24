@@ -1,18 +1,26 @@
 import asyncio
+import base64
 import json
 import re
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from core.embed import embed
+from core.images import (
+    UPLOAD_DIR,
+    delete_upload,
+    save_upload,
+    to_base64,
+)
 from core.llm import llm_response, llm_stream
 from core.search import search_keywords
 from core.rag import search_exchange, store_exchange, delete_exchanges
 from routers.models import default_model_name
 from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, cosine_sim, maybe_compress
 from models.context import Chat, Context
+from models.image import Image
 from models.llm import LLMModel
 from models.segment import Segment
 from schema.chat import (
@@ -40,6 +48,12 @@ KEEP_RAW = 4       # always keep this many recent exchanges unsummarized
 SUMMARY_SIM_THRESHOLD = 0.5  # min cosine sim to inject chat summary
 MAX_EXCHANGE_CHARS = 1200    # cap Q+A text injected per raw-tail exchange
 MAX_HIT_CHARS = 800          # cap Q+A text injected per RAG hit
+IMAGE_REF_RE = re.compile(
+    r"\b(image|images|photo|photos|picture|pictures|pic|pics|"
+    r"screenshot|screenshots|gambar|foto)\b",
+    re.IGNORECASE,
+)
+IMAGE_REINJECT_LIMIT = 4     # max recent exchanges whose images get re-sent
 
 # (chat_id, summary_text) -> embedding; texts are immutable so keys never stale
 _summary_vec_cache: dict[tuple[int, str], list[float]] = {}
@@ -69,7 +83,10 @@ async def resolve_chat(chat_id: uuid.UUID | None, query: str) -> Chat:
 
 
 async def build_messages(
-    chat: Chat, query: str, model_prompt: str | None = None
+    chat: Chat,
+    query: str,
+    model_prompt: str | None = None,
+    images: list[str] | None = None,
 ) -> tuple[list[dict], dict]:
     """Assemble the prompt; also return a structured debug description of
     which sections were injected and why."""
@@ -142,11 +159,36 @@ async def build_messages(
                 }
             )
 
+    # re-attach images from recent exchanges when the query references them
+    row_images: dict[int, list[Image]] = {}
+    if IMAGE_REF_RE.search(query) and rows:
+        for im in await Image.filter(
+            context_id__in=[r.id for r in rows]
+        ).order_by("id"):
+            row_images.setdefault(im.context_id, []).append(im)
+    img_row_ids = {
+        r.id for r in rows if r.id in row_images
+    } if row_images else set()
+    # keep only the most recent IMAGE_REINJECT_LIMIT exchanges
+    seen = 0
+    for r in reversed(rows):
+        if r.id in img_row_ids:
+            seen += 1
+            if seen > IMAGE_REINJECT_LIMIT:
+                img_row_ids.discard(r.id)
+
     tail_debug = []
     for row in rows:
         if row.question and row.answer:
             q, a = row.question[:MAX_EXCHANGE_CHARS], row.answer[:MAX_EXCHANGE_CHARS]
-            messages.append({"role": "user", "content": q})
+            user_msg: dict = {"role": "user", "content": q}
+            if row.id in img_row_ids:
+                user_msg["images"] = [
+                    b64
+                    for im in row_images[row.id]
+                    for b64 in [await asyncio.to_thread(to_base64, im.path)]
+                ]
+            messages.append(user_msg)
             messages.append({"role": "assistant", "content": a})
             tail_debug.append({"question": q, "answer": a})
 
@@ -178,7 +220,10 @@ async def build_messages(
                 "answer": r.answer[:MAX_HIT_CHARS],
             })
 
-    messages.append({"role": "user", "content": query})
+    last_msg: dict = {"role": "user", "content": query}
+    if images:
+        last_msg["images"] = images
+    messages.append(last_msg)
     debug = {
         "system_prompt": SYSTEM_PROMPT
         + (f"\n\n[model prompt]\n{model_prompt}" if model_prompt else ""),
@@ -192,7 +237,36 @@ async def build_messages(
     return messages, debug
 
 
-async def save_exchange(chat: Chat, query: str, answer: str, used: int):
+_IMAGE_SIGS = [
+    (b"\x89PNG", "image/png"),
+    (b"\xff\xd8", "image/jpeg"),
+    (b"GIF8", "image/gif"),
+    (b"RIFF", "image/webp"),
+]
+
+
+def _image_parts(raw: str) -> tuple[str, str]:
+    """Accept a data-URL or bare base64; return (mime, base64)."""
+    if raw.startswith("data:"):
+        mime, b64 = raw[5:].split(";", 1)[0], raw.split(",", 1)[1]
+        return mime or "image/png", b64
+    try:
+        head = base64.b64decode(raw[:24] + "===")[:12]
+    except Exception:
+        head = b""
+    mime = next((m for sig, m in _IMAGE_SIGS if head.startswith(sig)), "image/png")
+    if head.startswith(b"RIFF") and head[8:12] != b"WEBP":
+        mime = "image/png"
+    return mime, raw
+
+
+async def save_exchange(
+    chat: Chat,
+    query: str,
+    answer: str,
+    used: int,
+    image_parts: list[tuple[str, str]] | None = None,
+):
     ctx = await Context.create(
         chat=chat,
         question=query,
@@ -201,6 +275,19 @@ async def save_exchange(chat: Chat, query: str, answer: str, used: int):
         created_by="user",
         updated_by="user",
     )
+    if image_parts:
+        await Image.bulk_create(
+            [
+                Image(
+                    context=ctx,
+                    mime=mime,
+                    path=save_upload(b64, mime),
+                    created_by="user",
+                    updated_by="user",
+                )
+                for mime, b64 in image_parts
+            ]
+        )
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()
     if not INDEX_SKIP_RE.search(query):
@@ -213,12 +300,19 @@ async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
     chat = await resolve_chat(body.chat_id, body.query)
     model = body.model or await default_model_name()
     llm_model = await LLMModel.get_or_none(name=model)
+    caps = (llm_model.capabilities or []) if llm_model else []
+    image_parts = (
+        [_image_parts(s) for s in body.images]
+        if body.images and (not llm_model or "vision" in caps)
+        else None
+    )
+    images = [b64 for _, b64 in image_parts] if image_parts else None
     messages, _ = await build_messages(
-        chat, body.query, llm_model.prompt if llm_model else None
+        chat, body.query, llm_model.prompt if llm_model else None, images
     )
 
     answer, used = await llm_response(messages, model=model, think=body.think)
-    await save_exchange(chat, body.query, answer, used)
+    await save_exchange(chat, body.query, answer, used, image_parts)
     background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
 
     return {"chat_id": str(chat.uuid), "answer": answer}
@@ -230,8 +324,15 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     chat = await resolve_chat(body.chat_id, body.query)
     model = body.model or await default_model_name()
     llm_model = await LLMModel.get_or_none(name=model)
+    caps = (llm_model.capabilities or []) if llm_model else []
+    image_parts = (
+        [_image_parts(s) for s in body.images]
+        if body.images and (not llm_model or "vision" in caps)
+        else None
+    )
+    images = [b64 for _, b64 in image_parts] if image_parts else None
     messages, debug = await build_messages(
-        chat, body.query, llm_model.prompt if llm_model else None
+        chat, body.query, llm_model.prompt if llm_model else None, images
     )
 
     async def events():
@@ -253,7 +354,7 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
                 completion_tokens = ev["completion_tokens"]
 
         answer = "".join(parts)
-        await save_exchange(chat, body.query, answer, usage)
+        await save_exchange(chat, body.query, answer, usage, image_parts)
         background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
         if body.debug:
             yield f"data: {json.dumps({'debug_usage': {'prompt': prompt_tokens, 'completion': completion_tokens, 'total': usage}})}\n\n"
@@ -264,6 +365,16 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/images/{image_id}")
+async def get_image(image_id: int):
+    """Serve a stored upload. Path is a random uuid — unguessable."""
+    img = await Image.get_or_none(id=image_id)
+    path = UPLOAD_DIR / img.path if img else None
+    if not img or not path or not path.is_file():
+        raise HTTPException(404, "image not found")
+    return FileResponse(path, media_type=img.mime)
 
 
 @router.get("/chats", response_model=list[ChatSummary])
@@ -288,17 +399,20 @@ async def get_chat(chat_uuid: uuid.UUID):
     chat = await Chat.get_or_none(uuid=chat_uuid)
     if not chat:
         raise HTTPException(404, "chat not found")
-    rows = await Context.filter(chat=chat).order_by("id")
+    rows = (
+        await Context.filter(chat=chat)
+        .order_by("id")
+        .prefetch_related("images")
+    )
     segments = await Segment.filter(chat=chat).order_by("start_id")
     pos = {row.id: idx for idx, row in enumerate(rows)}
-    messages = [
-        msg
-        for row in rows
-        for msg in (
-            {"role": "user", "content": row.question},
-            {"role": "assistant", "content": row.answer},
-        )
-    ]
+    messages = []
+    for row in rows:
+        user_msg = {"role": "user", "content": row.question}
+        if row.images:
+            user_msg["images"] = [f"/images/{im.id}" for im in row.images]
+        messages.append(user_msg)
+        messages.append({"role": "assistant", "content": row.answer})
     return {
         "chat_id": str(chat.uuid),
         "title": chat.title,
@@ -352,6 +466,11 @@ async def delete_chat(chat_uuid: uuid.UUID):
         raise HTTPException(404, "chat not found")
     context_ids = await Context.filter(chat=chat).values_list("id", flat=True)
     await asyncio.to_thread(delete_exchanges, list(context_ids))
+    for path in await Image.filter(
+        context_id__in=context_ids
+    ).values_list("path", flat=True):
+        delete_upload(path)
+    await Image.filter(context_id__in=context_ids).delete()
     await Context.filter(chat=chat).delete()
     await chat.delete()
     return {"chat_id": str(chat_uuid), "deleted": True}

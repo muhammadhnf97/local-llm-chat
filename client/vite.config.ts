@@ -14,6 +14,9 @@ export default defineConfig({
         target: 'http://localhost:8888',
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
+      '/images': {
+        target: 'http://localhost:8888',
+      },
     },
   },
 })
