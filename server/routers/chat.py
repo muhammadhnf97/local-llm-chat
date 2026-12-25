@@ -294,10 +294,10 @@ async def save_exchange(
         await asyncio.to_thread(store_exchange, ctx.id, chat.id, query, answer)
 
 
-@router.post("/chat", response_model=ChatResponse)
-async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
-    """Send a message. Omit chat_id to start a new conversation."""
-    chat = await resolve_chat(body.chat_id, body.query)
+async def resolve_request(body: ChatRequest) -> tuple[
+    str, LLMModel | None, list[tuple[str, str]] | None, list[str] | None
+]:
+    """Resolve model + per-model prompt + vision-gated images for a request."""
     model = body.model or await default_model_name()
     llm_model = await LLMModel.get_or_none(name=model)
     caps = (llm_model.capabilities or []) if llm_model else []
@@ -307,6 +307,14 @@ async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
         else None
     )
     images = [b64 for _, b64 in image_parts] if image_parts else None
+    return model, llm_model, image_parts, images
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
+    """Send a message. Omit chat_id to start a new conversation."""
+    chat = await resolve_chat(body.chat_id, body.query)
+    model, llm_model, image_parts, images = await resolve_request(body)
     messages, _ = await build_messages(
         chat, body.query, llm_model.prompt if llm_model else None, images
     )
@@ -322,15 +330,7 @@ async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
 async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     """Same as /chat but streams answer tokens via SSE."""
     chat = await resolve_chat(body.chat_id, body.query)
-    model = body.model or await default_model_name()
-    llm_model = await LLMModel.get_or_none(name=model)
-    caps = (llm_model.capabilities or []) if llm_model else []
-    image_parts = (
-        [_image_parts(s) for s in body.images]
-        if body.images and (not llm_model or "vision" in caps)
-        else None
-    )
-    images = [b64 for _, b64 in image_parts] if image_parts else None
+    model, llm_model, image_parts, images = await resolve_request(body)
     messages, debug = await build_messages(
         chat, body.query, llm_model.prompt if llm_model else None, images
     )
