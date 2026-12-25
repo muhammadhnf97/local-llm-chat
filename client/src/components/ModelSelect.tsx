@@ -34,13 +34,18 @@ export default function ModelSelect({
   if (models.length === 0) return null
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative shrink-0">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-600 outline-none focus:border-teal-soft"
+        className="flex h-10 w-full cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-600 outline-none focus:border-teal-soft"
+        title={selected?.name}
       >
-        <span className="max-w-50 truncate">{selected?.name ?? 'model'}</span>
+        {selected && (
+          <span className="rounded-lg bg-teal-soft/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-deep">
+            {selected.name.slice(0, 4)}
+          </span>
+        )}
         <ChevronDown
           size={12}
           className={`text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`}
@@ -48,7 +53,7 @@ export default function ModelSelect({
       </button>
 
       {open && (
-        <div className="absolute bottom-full right-0 z-30 mb-1.5 w-64 overflow-hidden rounded-xl bg-white py-1 shadow-lg ring-1 ring-zinc-200">
+        <div className="absolute bottom-full left-0 z-30 mb-1.5 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl bg-white py-1 shadow-lg ring-1 ring-zinc-200">
           {models.map((m) => {
             const caps = visibleCaps(m.capabilities)
             const canThink = m.capabilities?.includes('thinking')

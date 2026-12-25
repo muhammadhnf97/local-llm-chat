@@ -32,7 +32,8 @@
 ⬜ precedence/conflict policy
 ⬜ num_ctx 8192 · stop button · 14B benchmark · eval set
 ⬜ Ollama model browser — fetch registry catalog, filter by local specs
-  (RAM/chip) with fit verdicts + install button
+  (RAM/chip, cross-platform: macOS + Linux) with fit verdicts + install
+  button; detect whether Ollama is installed/running first
 ⬜ Persona — new `persona` table (preset + custom prompts), chat-scoped
   third prompt layer after global rules and per-model prompt
 ```

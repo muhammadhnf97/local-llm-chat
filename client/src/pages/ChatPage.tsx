@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { getChatChatChatUuidGet, listModelsModelsGet } from '../client'
 import type { ChatDetail, Message, ModelInfo } from '../client'
-import { Bug, Check, ChevronLeft, Copy, ImagePlus, PanelLeft, Tags, Wrench, X } from 'lucide-react'
+import { Bug, Check, ChevronLeft, Copy, ImagePlus, PanelLeft, Wrench, X } from 'lucide-react'
 import ModelSelect from '../components/ModelSelect'
 
 const MAX_IMAGE_BYTES = 1024 * 1024
@@ -225,6 +225,47 @@ function TopicsCard({
   )
 }
 
+function UtilitiesSections({
+  chat,
+  images,
+  onImageClick,
+  onNavigate,
+}: {
+  chat: ChatDetail | null
+  images: string[]
+  onImageClick: (src: string) => void
+  onNavigate?: () => void
+}) {
+  const hasSegments = (chat?.segments.length ?? 0) > 0
+  return (
+    <>
+      {hasSegments && (
+        <div className="max-h-96 shrink-0">
+          <TopicsCard chat={chat} onNavigate={onNavigate} />
+        </div>
+      )}
+      {images.length > 0 && (
+        <div className="flex max-h-96 shrink-0 flex-col gap-2 overflow-y-auto border-t border-zinc-200/60 px-4 pb-4 pt-3">
+          <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            Media
+          </h4>
+          <div className="grid grid-cols-3 gap-2">
+            {images.map((src, i) => (
+              <img
+                key={i}
+                src={src}
+                alt=""
+                onClick={() => onImageClick(src)}
+                className="aspect-square w-full cursor-zoom-in rounded-lg object-cover ring-1 ring-zinc-200"
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function ChatPage({
   onOpenSidebar,
 }: {
@@ -342,6 +383,7 @@ export default function ChatPage({
   const chatImages = [...new Set(messages.flatMap((m) => m.images ?? []))]
   const hasMedia = chatImages.length > 0
   const hasSegments = (chat?.segments.length ?? 0) > 0
+  const hasUtilities = hasMedia || hasSegments
 
   function addImageFiles(files: FileList | File[]) {
     for (const f of Array.from(files)) {
@@ -470,7 +512,7 @@ export default function ChatPage({
             </h2>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {hasSegments && (
+            {hasUtilities && (
             <button
               onClick={() => setTopicsOpen((v) => !v)}
               className={`rounded-lg p-1.5 lg:hidden ${
@@ -478,9 +520,9 @@ export default function ChatPage({
                   ? 'bg-teal-soft/20 text-teal-deep'
                   : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600'
               }`}
-              title="Topics"
+              title="Utilities"
             >
-              <Tags size={16} />
+              <Wrench size={16} />
             </button>
             )}
             <button
@@ -525,29 +567,11 @@ export default function ChatPage({
               <ChevronLeft size={14} />
             </button>
           </div>
-          {hasSegments && (
-          <div className="max-h-96 shrink-0">
-            <TopicsCard chat={chat} />
-          </div>
-          )}
-          {hasMedia && (
-          <div className="flex max-h-96 shrink-0 flex-col gap-2 overflow-y-auto border-t border-zinc-200/60 px-4 pb-4 pt-3">
-            <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-              Media
-            </h4>
-            <div className="grid grid-cols-3 gap-2">
-              {chatImages.map((src, i) => (
-                <img
-                  key={i}
-                  src={src}
-                  alt=""
-                  onClick={() => setLightbox(src)}
-                  className="aspect-square w-full cursor-zoom-in rounded-lg object-cover ring-1 ring-zinc-200"
-                />
-              ))}
-            </div>
-          </div>
-          )}
+          <UtilitiesSections
+            chat={chat}
+            images={chatImages}
+            onImageClick={setLightbox}
+          />
         </aside>
         )}
         {(hasMedia || hasSegments) && utilsHidden && (
@@ -857,9 +881,9 @@ export default function ChatPage({
                 send()
               }
             }}
-            placeholder="Message PicLabel… (Enter to send)"
+            placeholder="What's on your mind?"
             rows={1}
-            className="no-scrollbar flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:border-teal-soft"
+            className="no-scrollbar flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-teal-deep/40 focus:border-teal-soft"
           />
           {visionSupported && models.length > 0 && (
             <button
@@ -879,19 +903,22 @@ export default function ChatPage({
         </div>
       </div>
 
-      {hasSegments && topicsOpen && (
+      {hasUtilities && topicsOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/30 lg:hidden"
           onClick={() => setTopicsOpen(false)}
         />
       )}
-      {hasSegments && (
+      {hasUtilities && (
       <div
-        className={`fixed inset-y-0 right-0 z-50 flex w-72 flex-col bg-white p-4 shadow-xl transition-transform duration-200 lg:hidden ${
+        className={`fixed inset-y-0 right-0 z-50 flex w-80 flex-col bg-white shadow-xl transition-transform duration-200 lg:hidden ${
           topicsOpen ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
-        <div className="mb-2 flex justify-end">
+        <div className="flex items-center justify-between px-4 pb-2 pt-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            Utilities
+          </h3>
           <button
             onClick={() => setTopicsOpen(false)}
             className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600"
@@ -899,8 +926,13 @@ export default function ChatPage({
             <X size={16} />
           </button>
         </div>
-        <div className="min-h-0 flex-1">
-          <TopicsCard chat={chat} onNavigate={() => setTopicsOpen(false)} />
+        <div className="flex min-h-0 flex-1 flex-col px-4 pb-4">
+          <UtilitiesSections
+            chat={chat}
+            images={chatImages}
+            onImageClick={setLightbox}
+            onNavigate={() => setTopicsOpen(false)}
+          />
         </div>
       </div>
       )}
