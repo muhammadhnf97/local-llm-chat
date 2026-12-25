@@ -246,14 +246,27 @@ export default function ChatPage({
       }
       await reader.cancel().catch(() => {})
 
+      if (!streamDone) {
+        throw new Error('stream ended without a done event')
+      }
+
       if (newChatId && !uuid) {
         navigate(`/chat/${newChatId}`, { replace: true })
       } else {
         refreshMeta()
       }
     } catch {
-      setMessages((m) => m.slice(0, -1))
+      // nothing was persisted server-side — roll back both bubbles
+      setMessages((m) => m.slice(0, -2))
       setInput(query)
+      if (sentImages.length) {
+        setPendingImages(
+          sentImages.map((preview) => ({ name: 'image', preview }))
+        )
+      }
+      setError(
+        'Failed to send — the model may be unreachable. Your message was not saved.'
+      )
     } finally {
       setSending(false)
     }

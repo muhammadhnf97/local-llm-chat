@@ -1,7 +1,7 @@
 import asyncio
 import re
 
-from core.embed import embed
+from core.embed import try_embed
 from core.llm import MODEL, llm_response
 from models.context import Chat, Context
 from models.llm import default_model
@@ -87,7 +87,12 @@ async def _compress_group(chat: Chat, rows: list[Context]) -> int:
     return used
 
 
-async def maybe_compress(chat: Chat, SEGMENT_SIZE: int = 10, KEEP_RAW: int = 4):
+# one compression per chat at a time — background tasks can otherwise
+# interleave and compress the same rows twice
+_compress_locks: dict[int, asyncio.Lock] = {}
+
+
+async def _compress_once(chat: Chat, SEGMENT_SIZE: int = 10, KEEP_RAW: int = 4):
     """Compress a full segment of old exchanges into its own summary.
 
     A segment covers a contiguous run of context rows; the current
@@ -114,11 +119,16 @@ async def maybe_compress(chat: Chat, SEGMENT_SIZE: int = 10, KEEP_RAW: int = 4):
     # semantic boundaries: embed each question, split where consecutive
     # similarity drops below SHIFT_THRESHOLD
     qvecs = await asyncio.to_thread(
-        lambda: [embed(r.question or "") for r in to_compress]
+        lambda: [try_embed(r.question or "") for r in to_compress]
     )
     groups = [[to_compress[0]]]
     for i in range(1, len(to_compress)):
-        if cosine_sim(qvecs[i - 1], qvecs[i]) < SHIFT_THRESHOLD:
+        # None vecs (embedding unavailable) -> no split, one big group
+        if (
+            qvecs[i - 1] is not None
+            and qvecs[i] is not None
+            and cosine_sim(qvecs[i - 1], qvecs[i]) < SHIFT_THRESHOLD
+        ):
             groups.append([])
         groups[-1].append(to_compress[i])
 
@@ -141,3 +151,11 @@ async def maybe_compress(chat: Chat, SEGMENT_SIZE: int = 10, KEEP_RAW: int = 4):
 
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()
+
+
+async def maybe_compress(chat: Chat, SEGMENT_SIZE: int = 10, KEEP_RAW: int = 4):
+    """Serialize compression per chat — overlapping background tasks would
+    otherwise compress the same rows twice."""
+    lock = _compress_locks.setdefault(chat.id, asyncio.Lock())
+    async with lock:
+        await _compress_once(chat, SEGMENT_SIZE, KEEP_RAW)

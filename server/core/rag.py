@@ -1,11 +1,13 @@
 import json
 
-from core.embed import embed
+from core.embed import try_embed
 from database.db import VEC_TABLE, vec_conn
 
 
 def store_exchange(context_id: int, chat_id: int, question: str, answer: str):
-    vec = embed(f"Q: {question}\nA: {answer[:300]}")
+    vec = try_embed(f"Q: {question}\nA: {answer[:300]}")
+    if vec is None:
+        return  # embedding unavailable — exchange stays out of the index
     with vec_conn() as conn:
         conn.execute(
             f"INSERT INTO {VEC_TABLE}(rowid, embedding, chat_id) VALUES (?, ?, ?)",

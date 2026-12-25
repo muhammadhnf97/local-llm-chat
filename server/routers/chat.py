@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import json
 import re
 import uuid
@@ -7,9 +6,10 @@ import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 
-from core.embed import embed
+from core.embed import try_embed
 from core.images import (
     UPLOAD_DIR,
+    decode_image,
     delete_upload,
     save_named_upload,
     to_base64,
@@ -65,13 +65,14 @@ IMAGE_REINJECT_LIMIT = 4     # max recent exchanges whose images get re-sent
 _summary_vec_cache: dict[tuple[int, str], list[float]] = {}
 
 
-async def summary_vec(chat_id: int, text: str) -> list[float]:
-    """Embedding of a summary text, cached per (chat, text) pair."""
+async def summary_vec(chat_id: int, text: str) -> list[float] | None:
+    """Embedding of a summary text, cached per (chat, text) pair.
+    None when the embedding model is unavailable."""
     key = (chat_id, text)
     if key not in _summary_vec_cache:
         if len(_summary_vec_cache) > 1000:
             _summary_vec_cache.clear()
-        _summary_vec_cache[key] = await asyncio.to_thread(embed, text)
+        _summary_vec_cache[key] = await asyncio.to_thread(try_embed, text)
     return _summary_vec_cache[key]
 
 
@@ -129,7 +130,7 @@ async def build_messages(
     if persona_prompt:
         messages.append({"role": "system", "content": persona_prompt})
 
-    query_vec = await asyncio.to_thread(embed, query)
+    query_vec = await asyncio.to_thread(try_embed, query)
     is_orientation = bool(ORIENTATION_RE.search(query))
 
     # summary candidates: one per compressed segment
@@ -142,7 +143,11 @@ async def build_messages(
     summaries_debug = []
     for label, text in candidates:
         vec = await summary_vec(chat.id, text)
-        sim = cosine_sim(query_vec, vec)
+        sim = (
+            cosine_sim(query_vec, vec)
+            if query_vec is not None and vec is not None
+            else 0.0
+        )
         if is_orientation:
             reason, inject = "orientation question", True
         elif sim >= SUMMARY_SIM_THRESHOLD:
@@ -219,7 +224,11 @@ async def build_messages(
             messages.append({"role": "assistant", "content": a})
             tail_debug.append({"question": q, "answer": a})
 
-    vec_ids = await asyncio.to_thread(search_exchange, query_vec, chat.id, 15)
+    vec_ids = (
+        await asyncio.to_thread(search_exchange, query_vec, chat.id, 15)
+        if query_vec is not None
+        else []
+    )
     kw_ids = await search_keywords(query, chat_id=chat.id, k=15)
     candidate_ids = vec_ids + [i for i in kw_ids if i not in vec_ids]
     hits = await Context.filter(id__in=candidate_ids, chat=chat, id__lte=watermark)
@@ -268,29 +277,6 @@ async def build_messages(
     return messages, debug
 
 
-_IMAGE_SIGS = [
-    (b"\x89PNG", "image/png"),
-    (b"\xff\xd8", "image/jpeg"),
-    (b"GIF8", "image/gif"),
-    (b"RIFF", "image/webp"),
-]
-
-
-def _image_parts(raw: str) -> tuple[str, str]:
-    """Accept a data-URL or bare base64; return (mime, base64)."""
-    if raw.startswith("data:"):
-        mime, b64 = raw[5:].split(";", 1)[0], raw.split(",", 1)[1]
-        return mime or "image/png", b64
-    try:
-        head = base64.b64decode(raw[:24] + "===")[:12]
-    except Exception:
-        head = b""
-    mime = next((m for sig, m in _IMAGE_SIGS if head.startswith(sig)), "image/png")
-    if head.startswith(b"RIFF") and head[8:12] != b"WEBP":
-        mime = "image/png"
-    return mime, raw
-
-
 async def save_exchange(
     chat: Chat,
     query: str,
@@ -325,7 +311,13 @@ async def save_exchange(
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()
     if not INDEX_SKIP_RE.search(query):
-        await asyncio.to_thread(store_exchange, ctx.id, chat.id, query, answer)
+        # indexing is best-effort — the exchange itself is already saved
+        try:
+            await asyncio.to_thread(
+                store_exchange, ctx.id, chat.id, query, answer
+            )
+        except Exception:
+            pass
 
 
 async def resolve_request(
@@ -334,11 +326,13 @@ async def resolve_request(
     """Resolve the LLM model row + vision-gated images for a request."""
     llm_model = await LLMModel.get_or_none(name=model)
     caps = (llm_model.capabilities or []) if llm_model else []
-    image_parts = (
-        [_image_parts(s) for s in body.images]
-        if body.images and (not llm_model or "vision" in caps)
-        else None
-    )
+    image_parts = None
+    if body.images and (not llm_model or "vision" in caps):
+        image_parts = [decode_image(s) for s in body.images]
+        if any(p is None for p in image_parts):
+            raise HTTPException(
+                400, "images must be png/jpg/gif/webp under 1 MB each"
+            )
     images = [b64 for _, b64 in image_parts] if image_parts else None
     return llm_model, image_parts, images
 

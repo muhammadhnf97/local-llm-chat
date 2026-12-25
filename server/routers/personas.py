@@ -47,7 +47,8 @@ async def ensure_personas():
 
 
 def avatar_url(p: Persona) -> str | None:
-    return f"/personas/{p.id}/avatar" if p.avatar else None
+    # the filename embeds a per-upload uuid, so it cache-busts naturally
+    return f"/personas/{p.id}/avatar?v={p.avatar}" if p.avatar else None
 
 
 def _out(p: Persona) -> PersonaOut:
