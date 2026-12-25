@@ -8,7 +8,6 @@ class LLMModel(Model):
     id = fields.IntField(pk=True)
     name = fields.CharField(max_length=255, unique=True)
     capabilities = fields.JSONField(default=list)  # e.g. ["completion","thinking","tools","vision"]
-    prompt = fields.TextField(null=True)  # per-model system prompt override
     is_default = fields.BooleanField(default=False)
     enabled = fields.BooleanField(default=True)
     created_at = fields.DatetimeField(auto_now_add=True)

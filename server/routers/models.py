@@ -44,7 +44,6 @@ def to_info(m: LLMModel) -> ModelInfo:
     return ModelInfo(
         name=m.name,
         capabilities=m.capabilities or [],
-        prompt=m.prompt,
         is_default=m.is_default,
         enabled=m.enabled,
     )
@@ -87,7 +86,5 @@ async def update_model(name: str, body: ModelUpdate):
         model.is_default = body.is_default
     if body.enabled is not None:
         model.enabled = body.enabled
-    if "prompt" in body.model_fields_set:
-        model.prompt = body.prompt or None
     await model.save()
     return to_info(model)
