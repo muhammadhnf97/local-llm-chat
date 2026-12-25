@@ -18,7 +18,7 @@ export default function TopicsCard({
   } | null>(null)
   return (
     <>
-      <div className="no-scrollbar flex h-full flex-col gap-1 overflow-y-auto rounded-2xl p-4">
+      <div className="no-scrollbar flex h-full flex-col gap-1 overflow-y-auto p-1">
         <h3 className="px-1 pb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
           Topics
         </h3>

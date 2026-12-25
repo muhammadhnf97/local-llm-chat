@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetTrafficTrafficGetData, GetTrafficTrafficGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetResponses, ReadRootGetData, ReadRootGetResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses } from './types.gen';
+import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, CreatePersonaPersonasPostData, CreatePersonaPersonasPostErrors, CreatePersonaPersonasPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, DeletePersonaPersonasPersonaIdDeleteData, DeletePersonaPersonasPersonaIdDeleteErrors, DeletePersonaPersonasPersonaIdDeleteResponses, GetAvatarPersonasPersonaIdAvatarGetData, GetAvatarPersonasPersonaIdAvatarGetErrors, GetAvatarPersonasPersonaIdAvatarGetResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetImageImagesImageIdGetData, GetImageImagesImageIdGetErrors, GetImageImagesImageIdGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetResponses, ListPersonasPersonasGetData, ListPersonasPersonasGetResponses, ReadRootGetData, ReadRootGetResponses, SetChatPersonaChatChatUuidPersonaPatchData, SetChatPersonaChatChatUuidPersonaPatchErrors, SetChatPersonaChatChatUuidPersonaPatchResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses, UpdatePersonaPersonasPersonaIdPatchData, UpdatePersonaPersonasPersonaIdPatchErrors, UpdatePersonaPersonasPersonaIdPatchResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -45,6 +45,13 @@ export const chatStreamChatStreamPost = <ThrowOnError extends boolean = false>(o
         ...options.headers
     }
 });
+
+/**
+ * Get Image
+ *
+ * Serve a stored upload. Path is a random uuid — unguessable.
+ */
+export const getImageImagesImageIdGet = <ThrowOnError extends boolean = false>(options: Options<GetImageImagesImageIdGetData, ThrowOnError>): RequestResult<GetImageImagesImageIdGetResponses, GetImageImagesImageIdGetErrors, ThrowOnError> => (options.client ?? client).get<GetImageImagesImageIdGetResponses, GetImageImagesImageIdGetErrors, ThrowOnError>({ url: '/images/{image_id}', ...options });
 
 /**
  * List Chats
@@ -108,11 +115,57 @@ export const updateModelModelsNamePatch = <ThrowOnError extends boolean = false>
 });
 
 /**
- * Get Traffic
- *
- * List all traffic records.
+ * List Personas
  */
-export const getTrafficTrafficGet = <ThrowOnError extends boolean = false>(options?: Options<GetTrafficTrafficGetData, ThrowOnError>): RequestResult<GetTrafficTrafficGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetTrafficTrafficGetResponses, unknown, ThrowOnError>({ url: '/traffic', ...options });
+export const listPersonasPersonasGet = <ThrowOnError extends boolean = false>(options?: Options<ListPersonasPersonasGetData, ThrowOnError>): RequestResult<ListPersonasPersonasGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListPersonasPersonasGetResponses, unknown, ThrowOnError>({ url: '/personas', ...options });
+
+/**
+ * Create Persona
+ */
+export const createPersonaPersonasPost = <ThrowOnError extends boolean = false>(options: Options<CreatePersonaPersonasPostData, ThrowOnError>): RequestResult<CreatePersonaPersonasPostResponses, CreatePersonaPersonasPostErrors, ThrowOnError> => (options.client ?? client).post<CreatePersonaPersonasPostResponses, CreatePersonaPersonasPostErrors, ThrowOnError>({
+    url: '/personas',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Persona
+ */
+export const deletePersonaPersonasPersonaIdDelete = <ThrowOnError extends boolean = false>(options: Options<DeletePersonaPersonasPersonaIdDeleteData, ThrowOnError>): RequestResult<DeletePersonaPersonasPersonaIdDeleteResponses, DeletePersonaPersonasPersonaIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeletePersonaPersonasPersonaIdDeleteResponses, DeletePersonaPersonasPersonaIdDeleteErrors, ThrowOnError>({ url: '/personas/{persona_id}', ...options });
+
+/**
+ * Update Persona
+ */
+export const updatePersonaPersonasPersonaIdPatch = <ThrowOnError extends boolean = false>(options: Options<UpdatePersonaPersonasPersonaIdPatchData, ThrowOnError>): RequestResult<UpdatePersonaPersonasPersonaIdPatchResponses, UpdatePersonaPersonasPersonaIdPatchErrors, ThrowOnError> => (options.client ?? client).patch<UpdatePersonaPersonasPersonaIdPatchResponses, UpdatePersonaPersonasPersonaIdPatchErrors, ThrowOnError>({
+    url: '/personas/{persona_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Set Chat Persona
+ *
+ * Assign the single persona for a conversation (null = default).
+ */
+export const setChatPersonaChatChatUuidPersonaPatch = <ThrowOnError extends boolean = false>(options: Options<SetChatPersonaChatChatUuidPersonaPatchData, ThrowOnError>): RequestResult<SetChatPersonaChatChatUuidPersonaPatchResponses, SetChatPersonaChatChatUuidPersonaPatchErrors, ThrowOnError> => (options.client ?? client).patch<SetChatPersonaChatChatUuidPersonaPatchResponses, SetChatPersonaChatChatUuidPersonaPatchErrors, ThrowOnError>({
+    url: '/chat/{chat_uuid}/persona',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Avatar
+ */
+export const getAvatarPersonasPersonaIdAvatarGet = <ThrowOnError extends boolean = false>(options: Options<GetAvatarPersonasPersonaIdAvatarGetData, ThrowOnError>): RequestResult<GetAvatarPersonasPersonaIdAvatarGetResponses, GetAvatarPersonasPersonaIdAvatarGetErrors, ThrowOnError> => (options.client ?? client).get<GetAvatarPersonasPersonaIdAvatarGetResponses, GetAvatarPersonasPersonaIdAvatarGetErrors, ThrowOnError>({ url: '/personas/{persona_id}/avatar', ...options });
 
 /**
  * Read Root

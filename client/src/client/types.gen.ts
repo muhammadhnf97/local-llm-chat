@@ -50,6 +50,39 @@ export type ChatDetail = {
      * Segments
      */
     segments: Array<SegmentInfo>;
+    persona: ChatPersonaInfo | null;
+};
+
+/**
+ * ChatPersonaInfo
+ */
+export type ChatPersonaInfo = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Is Builtin
+     */
+    is_builtin: boolean;
+    /**
+     * Avatar Url
+     */
+    avatar_url?: string | null;
+};
+
+/**
+ * ChatPersonaSet
+ */
+export type ChatPersonaSet = {
+    /**
+     * Persona Id
+     */
+    persona_id?: number | null;
 };
 
 /**
@@ -77,6 +110,10 @@ export type ChatRequest = {
      */
     model?: string | null;
     /**
+     * Persona Id
+     */
+    persona_id?: number | null;
+    /**
      * Images
      */
     images?: Array<string> | null;
@@ -94,6 +131,14 @@ export type ChatResponse = {
      * Answer
      */
     answer: string;
+    /**
+     * Persona
+     */
+    persona: string;
+    /**
+     * Persona Avatar
+     */
+    persona_avatar?: string | null;
 };
 
 /**
@@ -158,6 +203,14 @@ export type Message = {
      * Images
      */
     images?: Array<string> | null;
+    /**
+     * Persona Name
+     */
+    persona_name?: string | null;
+    /**
+     * Persona Avatar Url
+     */
+    persona_avatar_url?: string | null;
 };
 
 /**
@@ -172,10 +225,6 @@ export type ModelInfo = {
      * Capabilities
      */
     capabilities: Array<string>;
-    /**
-     * Prompt
-     */
-    prompt: string | null;
     /**
      * Is Default
      */
@@ -198,10 +247,92 @@ export type ModelUpdate = {
      * Enabled
      */
     enabled?: boolean | null;
+};
+
+/**
+ * PersonaCreate
+ */
+export type PersonaCreate = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Prompt
+     */
+    prompt: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Model
+     */
+    model?: string | null;
+    /**
+     * Avatar
+     */
+    avatar?: string | null;
+};
+
+/**
+ * PersonaOut
+ */
+export type PersonaOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Prompt
+     */
+    prompt: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Model
+     */
+    model: string | null;
+    /**
+     * Is Builtin
+     */
+    is_builtin: boolean;
+    /**
+     * Avatar Url
+     */
+    avatar_url?: string | null;
+};
+
+/**
+ * PersonaUpdate
+ */
+export type PersonaUpdate = {
+    /**
+     * Name
+     */
+    name?: string | null;
     /**
      * Prompt
      */
     prompt?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Model
+     */
+    model?: string | null;
+    /**
+     * Avatar
+     */
+    avatar?: string | null;
 };
 
 /**
@@ -308,6 +439,34 @@ export type ChatStreamChatStreamPostErrors = {
 export type ChatStreamChatStreamPostError = ChatStreamChatStreamPostErrors[keyof ChatStreamChatStreamPostErrors];
 
 export type ChatStreamChatStreamPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type GetImageImagesImageIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Image Id
+         */
+        image_id: number;
+    };
+    query?: never;
+    url: '/images/{image_id}';
+};
+
+export type GetImageImagesImageIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetImageImagesImageIdGetError = GetImageImagesImageIdGetErrors[keyof GetImageImagesImageIdGetErrors];
+
+export type GetImageImagesImageIdGetResponses = {
     /**
      * Successful Response
      */
@@ -488,14 +647,161 @@ export type UpdateModelModelsNamePatchResponses = {
 
 export type UpdateModelModelsNamePatchResponse = UpdateModelModelsNamePatchResponses[keyof UpdateModelModelsNamePatchResponses];
 
-export type GetTrafficTrafficGetData = {
+export type ListPersonasPersonasGetData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/traffic';
+    url: '/personas';
 };
 
-export type GetTrafficTrafficGetResponses = {
+export type ListPersonasPersonasGetResponses = {
+    /**
+     * Response List Personas Personas Get
+     *
+     * Successful Response
+     */
+    200: Array<PersonaOut>;
+};
+
+export type ListPersonasPersonasGetResponse = ListPersonasPersonasGetResponses[keyof ListPersonasPersonasGetResponses];
+
+export type CreatePersonaPersonasPostData = {
+    body: PersonaCreate;
+    path?: never;
+    query?: never;
+    url: '/personas';
+};
+
+export type CreatePersonaPersonasPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreatePersonaPersonasPostError = CreatePersonaPersonasPostErrors[keyof CreatePersonaPersonasPostErrors];
+
+export type CreatePersonaPersonasPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: PersonaOut;
+};
+
+export type CreatePersonaPersonasPostResponse = CreatePersonaPersonasPostResponses[keyof CreatePersonaPersonasPostResponses];
+
+export type DeletePersonaPersonasPersonaIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Persona Id
+         */
+        persona_id: number;
+    };
+    query?: never;
+    url: '/personas/{persona_id}';
+};
+
+export type DeletePersonaPersonasPersonaIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeletePersonaPersonasPersonaIdDeleteError = DeletePersonaPersonasPersonaIdDeleteErrors[keyof DeletePersonaPersonasPersonaIdDeleteErrors];
+
+export type DeletePersonaPersonasPersonaIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type UpdatePersonaPersonasPersonaIdPatchData = {
+    body: PersonaUpdate;
+    path: {
+        /**
+         * Persona Id
+         */
+        persona_id: number;
+    };
+    query?: never;
+    url: '/personas/{persona_id}';
+};
+
+export type UpdatePersonaPersonasPersonaIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdatePersonaPersonasPersonaIdPatchError = UpdatePersonaPersonasPersonaIdPatchErrors[keyof UpdatePersonaPersonasPersonaIdPatchErrors];
+
+export type UpdatePersonaPersonasPersonaIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: PersonaOut;
+};
+
+export type UpdatePersonaPersonasPersonaIdPatchResponse = UpdatePersonaPersonasPersonaIdPatchResponses[keyof UpdatePersonaPersonasPersonaIdPatchResponses];
+
+export type SetChatPersonaChatChatUuidPersonaPatchData = {
+    body: ChatPersonaSet;
+    path: {
+        /**
+         * Chat Uuid
+         */
+        chat_uuid: string;
+    };
+    query?: never;
+    url: '/chat/{chat_uuid}/persona';
+};
+
+export type SetChatPersonaChatChatUuidPersonaPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SetChatPersonaChatChatUuidPersonaPatchError = SetChatPersonaChatChatUuidPersonaPatchErrors[keyof SetChatPersonaChatChatUuidPersonaPatchErrors];
+
+export type SetChatPersonaChatChatUuidPersonaPatchResponses = {
+    /**
+     * Response Set Chat Persona Chat  Chat Uuid  Persona Patch
+     *
+     * Successful Response
+     */
+    200: ChatPersonaInfo | null;
+};
+
+export type SetChatPersonaChatChatUuidPersonaPatchResponse = SetChatPersonaChatChatUuidPersonaPatchResponses[keyof SetChatPersonaChatChatUuidPersonaPatchResponses];
+
+export type GetAvatarPersonasPersonaIdAvatarGetData = {
+    body?: never;
+    path: {
+        /**
+         * Persona Id
+         */
+        persona_id: number;
+    };
+    query?: never;
+    url: '/personas/{persona_id}/avatar';
+};
+
+export type GetAvatarPersonasPersonaIdAvatarGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetAvatarPersonasPersonaIdAvatarGetError = GetAvatarPersonasPersonaIdAvatarGetErrors[keyof GetAvatarPersonasPersonaIdAvatarGetErrors];
+
+export type GetAvatarPersonasPersonaIdAvatarGetResponses = {
     /**
      * Successful Response
      */

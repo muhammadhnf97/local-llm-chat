@@ -11,7 +11,7 @@ from core.embed import embed
 from core.images import (
     UPLOAD_DIR,
     delete_upload,
-    save_upload,
+    save_named_upload,
     to_base64,
 )
 from core.llm import llm_response, llm_stream
@@ -22,7 +22,13 @@ from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, cosine_sim, maybe_compress
 from models.context import Chat, Context
 from models.image import Image
 from models.llm import LLMModel
+from models.persona import Persona
 from models.segment import Segment
+from routers.personas import (
+    avatar_url as persona_avatar_url,
+    default_persona,
+    ensure_personas,
+)
 from schema.chat import (
     ChatDeleteResponse,
     ChatDetail,
@@ -69,14 +75,35 @@ async def summary_vec(chat_id: int, text: str) -> list[float]:
     return _summary_vec_cache[key]
 
 
+async def route_persona(
+    chat: Chat, forced_id: int | None = None
+) -> Persona:
+    """The chat's persona: manual override, else the assigned persona,
+    else the builtin fallback."""
+    if forced_id is not None:
+        forced = await Persona.get_or_none(id=forced_id)
+        if forced:
+            if chat.persona_id != forced.id:
+                chat.persona = forced
+                await chat.save()
+            return forced
+    if chat.persona_id:
+        p = await Persona.get_or_none(id=chat.persona_id)
+        if p:
+            return p
+    return await default_persona()
+
+
 async def resolve_chat(chat_id: uuid.UUID | None, query: str) -> Chat:
     if chat_id is not None:
         chat = await Chat.get_or_none(uuid=chat_id)
         if not chat:
             raise HTTPException(404, "chat not found")
         return chat
+    await ensure_personas()
     return await Chat.create(
         title=query[:50],
+        persona=await default_persona(),
         created_by="user",
         updated_by="user",
     )
@@ -85,7 +112,7 @@ async def resolve_chat(chat_id: uuid.UUID | None, query: str) -> Chat:
 async def build_messages(
     chat: Chat,
     query: str,
-    model_prompt: str | None = None,
+    persona_prompt: str | None = None,
     images: list[str] | None = None,
 ) -> tuple[list[dict], dict]:
     """Assemble the prompt; also return a structured debug description of
@@ -99,8 +126,8 @@ async def build_messages(
     ).order_by("id")
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    if model_prompt:
-        messages.append({"role": "system", "content": model_prompt})
+    if persona_prompt:
+        messages.append({"role": "system", "content": persona_prompt})
 
     query_vec = await asyncio.to_thread(embed, query)
     is_orientation = bool(ORIENTATION_RE.search(query))
@@ -226,7 +253,11 @@ async def build_messages(
     messages.append(last_msg)
     debug = {
         "system_prompt": SYSTEM_PROMPT
-        + (f"\n\n[model prompt]\n{model_prompt}" if model_prompt else ""),
+        + (
+            f"\n\n[persona prompt]\n{persona_prompt}"
+            if persona_prompt
+            else ""
+        ),
         "summaries": summaries_debug,
         "orientation_match": is_orientation,
         "threshold": SUMMARY_SIM_THRESHOLD,
@@ -266,26 +297,29 @@ async def save_exchange(
     answer: str,
     used: int,
     image_parts: list[tuple[str, str]] | None = None,
+    persona: Persona | None = None,
 ):
     ctx = await Context.create(
         chat=chat,
         question=query,
         answer=answer,
+        persona=persona,
         tokens=used,
         created_by="user",
         updated_by="user",
     )
     if image_parts:
+        stem = f"{chat.title or 'chat'}-{ctx.id}"
         await Image.bulk_create(
             [
                 Image(
                     context=ctx,
                     mime=mime,
-                    path=save_upload(b64, mime),
+                    path=save_named_upload(b64, mime, f"{stem}-{i}"),
                     created_by="user",
                     updated_by="user",
                 )
-                for mime, b64 in image_parts
+                for i, (mime, b64) in enumerate(image_parts)
             ]
         )
     chat.tokens = (chat.tokens or 0) + used
@@ -294,11 +328,10 @@ async def save_exchange(
         await asyncio.to_thread(store_exchange, ctx.id, chat.id, query, answer)
 
 
-async def resolve_request(body: ChatRequest) -> tuple[
-    str, LLMModel | None, list[tuple[str, str]] | None, list[str] | None
-]:
-    """Resolve model + per-model prompt + vision-gated images for a request."""
-    model = body.model or await default_model_name()
+async def resolve_request(
+    body: ChatRequest, model: str
+) -> tuple[LLMModel | None, list[tuple[str, str]] | None, list[str] | None]:
+    """Resolve the LLM model row + vision-gated images for a request."""
     llm_model = await LLMModel.get_or_none(name=model)
     caps = (llm_model.capabilities or []) if llm_model else []
     image_parts = (
@@ -307,35 +340,51 @@ async def resolve_request(body: ChatRequest) -> tuple[
         else None
     )
     images = [b64 for _, b64 in image_parts] if image_parts else None
-    return model, llm_model, image_parts, images
+    return llm_model, image_parts, images
 
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
     """Send a message. Omit chat_id to start a new conversation."""
     chat = await resolve_chat(body.chat_id, body.query)
-    model, llm_model, image_parts, images = await resolve_request(body)
+    persona = await route_persona(chat, body.persona_id)
+    model = (
+        persona.model or body.model or await default_model_name()
+    )
+    _, image_parts, images = await resolve_request(body, model)
     messages, _ = await build_messages(
-        chat, body.query, llm_model.prompt if llm_model else None, images
+        chat, body.query, persona.prompt, images
     )
 
     answer, used = await llm_response(messages, model=model, think=body.think)
-    await save_exchange(chat, body.query, answer, used, image_parts)
+    await save_exchange(
+        chat, body.query, answer, used, image_parts, persona=persona
+    )
     background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
 
-    return {"chat_id": str(chat.uuid), "answer": answer}
+    return {
+        "chat_id": str(chat.uuid),
+        "answer": answer,
+        "persona": persona.name,
+        "persona_avatar": persona_avatar_url(persona),
+    }
 
 
 @router.post("/chat/stream")
 async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     """Same as /chat but streams answer tokens via SSE."""
     chat = await resolve_chat(body.chat_id, body.query)
-    model, llm_model, image_parts, images = await resolve_request(body)
+    persona = await route_persona(chat, body.persona_id)
+    model = (
+        persona.model or body.model or await default_model_name()
+    )
+    _, image_parts, images = await resolve_request(body, model)
     messages, debug = await build_messages(
-        chat, body.query, llm_model.prompt if llm_model else None, images
+        chat, body.query, persona.prompt, images
     )
 
     async def events():
+        yield f"data: {json.dumps({'persona': persona.name, 'persona_avatar': persona_avatar_url(persona)})}\n\n"
         if body.debug:
             yield f"data: {json.dumps({'debug': debug})}\n\n"
         parts = []
@@ -354,11 +403,13 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
                 completion_tokens = ev["completion_tokens"]
 
         answer = "".join(parts)
-        await save_exchange(chat, body.query, answer, usage, image_parts)
+        await save_exchange(
+            chat, body.query, answer, usage, image_parts, persona=persona
+        )
         background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
         if body.debug:
             yield f"data: {json.dumps({'debug_usage': {'prompt': prompt_tokens, 'completion': completion_tokens, 'total': usage}})}\n\n"
-        yield f"data: {json.dumps({'chat_id': str(chat.uuid), 'done': True})}\n\n"
+        yield f"data: {json.dumps({'chat_id': str(chat.uuid), 'persona': persona.name, 'persona_avatar': persona_avatar_url(persona), 'done': True})}\n\n"
 
     return StreamingResponse(
         events(),
@@ -405,14 +456,37 @@ async def get_chat(chat_uuid: uuid.UUID):
         .prefetch_related("images")
     )
     segments = await Segment.filter(chat=chat).order_by("start_id")
+    if not chat.persona_id:
+        # legacy chat predating personas — adopt the default
+        await ensure_personas()
+        chat.persona = await default_persona()
+        await chat.save()
+    await chat.fetch_related("persona")
     pos = {row.id: idx for idx, row in enumerate(rows)}
+    hist_personas = {
+        p.id: p
+        for p in await Persona.filter(
+            id__in={r.persona_id for r in rows if r.persona_id}
+        )
+    }
+    persona_names = {pid: p.name for pid, p in hist_personas.items()}
+    persona_avatars = {
+        pid: persona_avatar_url(p) for pid, p in hist_personas.items()
+    }
     messages = []
     for row in rows:
         user_msg = {"role": "user", "content": row.question}
         if row.images:
             user_msg["images"] = [f"/images/{im.id}" for im in row.images]
         messages.append(user_msg)
-        messages.append({"role": "assistant", "content": row.answer})
+        messages.append(
+            {
+                "role": "assistant",
+                "content": row.answer,
+                "persona_name": persona_names.get(row.persona_id),
+                "persona_avatar_url": persona_avatars.get(row.persona_id),
+            }
+        )
     return {
         "chat_id": str(chat.uuid),
         "title": chat.title,
@@ -420,6 +494,16 @@ async def get_chat(chat_uuid: uuid.UUID):
         "message_count": len(rows),
         "updated_at": chat.updated_at.isoformat(),
         "messages": messages,
+        "persona": (
+            {
+                "id": chat.persona.id,
+                "name": chat.persona.name,
+                "is_builtin": chat.persona.is_builtin,
+                "avatar_url": persona_avatar_url(chat.persona),
+            }
+            if chat.persona
+            else None
+        ),
         "segments": [
             {
                 "start_id": s.start_id,

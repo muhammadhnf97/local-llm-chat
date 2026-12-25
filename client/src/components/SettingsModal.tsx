@@ -6,7 +6,8 @@ import {
 } from '../client'
 import type { ModelInfo, ModelUpdate } from '../client'
 import { CAPS_LABELS, visibleCaps } from '../lib/modelCaps'
-import { Pencil, RefreshCw, Star, X } from 'lucide-react'
+import PersonaLibrary from './PersonaLibrary'
+import { RefreshCw, Star, X } from 'lucide-react'
 
 export default function SettingsModal({
   open,
@@ -18,7 +19,7 @@ export default function SettingsModal({
   const [models, setModels] = useState<ModelInfo[] | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
-  const [promptEdit, setPromptEdit] = useState<string | null>(null)
+  const [tab, setTab] = useState<'models' | 'personas'>('models')
 
   useEffect(() => {
     if (!open) return
@@ -76,7 +77,25 @@ export default function SettingsModal({
           </button>
         </div>
 
+        <div className="flex gap-1 border-b border-zinc-100 px-5 pt-2">
+          {(['models', 'personas'] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`cursor-pointer rounded-t-lg px-3 py-1.5 text-xs font-medium capitalize ${
+                tab === t
+                  ? 'bg-zinc-100 text-teal-deep'
+                  : 'text-zinc-400 hover:text-zinc-600'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+
         <div className="flex-1 overflow-y-auto px-5 py-4">
+          {tab === 'models' && (
+          <>
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
               Models
@@ -136,42 +155,7 @@ export default function SettingsModal({
                     </span>
                   </div>
 
-                  {promptEdit === m.name && (
-                    <textarea
-                      key={`${m.name}:${m.prompt ?? ''}`}
-                      defaultValue={m.prompt ?? ''}
-                      placeholder="Extra instructions for this model — stacks on top of the global prompt"
-                      rows={3}
-                      autoFocus
-                      onBlur={(e) => {
-                        const v = e.target.value
-                        if (v !== (m.prompt ?? '')) {
-                          patch(m.name, { prompt: v || null })
-                        }
-                      }}
-                      className="no-scrollbar mt-2 w-full resize-none rounded-lg border border-teal-soft/50 bg-zinc-50 px-2.5 py-1.5 text-xs outline-none placeholder:text-zinc-400 focus:border-teal-soft"
-                    />
-                  )}
-
                   <div className="mt-2 flex items-center gap-4 text-xs">
-                    <button
-                      onClick={() =>
-                        setPromptEdit((cur) =>
-                          cur === m.name ? null : m.name
-                        )
-                      }
-                      className={`flex items-center gap-1 ${
-                        m.prompt
-                          ? 'text-teal-deep'
-                          : 'text-zinc-400 hover:text-zinc-600'
-                      }`}
-                      title={
-                        m.prompt ? 'Custom prompt set — click to edit' : 'Set a custom prompt'
-                      }
-                    >
-                      <Pencil size={12} />
-                      prompt{m.prompt ? ' •' : ''}
-                    </button>
                     <button
                       onClick={() =>
                         !m.is_default &&
@@ -206,6 +190,19 @@ export default function SettingsModal({
               )
             })}
           </div>
+          </>
+          )}
+
+          {tab === 'personas' && (
+          <>
+          <p className="mb-3 text-[11px] text-zinc-400">
+            Named assistants with their own prompt, routing hint, and
+            optional model. Pick one per chat from the avatar menu in the
+            header.
+          </p>
+          <PersonaLibrary models={models ?? []} />
+          </>
+          )}
         </div>
       </div>
     </div>

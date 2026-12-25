@@ -1,6 +1,8 @@
 import type { ChatDetail } from '../client'
 import TopicsCard from './TopicsCard'
 
+const card = 'rounded-xl bg-zinc-50/80 p-3 ring-1 ring-zinc-200/70'
+
 export default function UtilitiesPanel({
   chat,
   images,
@@ -14,18 +16,20 @@ export default function UtilitiesPanel({
 }) {
   const hasSegments = (chat?.segments.length ?? 0) > 0
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-4 pt-3">
       {hasSegments && (
-        <div className="max-h-96 shrink-0">
+        <div className={`${card} max-h-96 shrink-0 overflow-hidden`}>
           <TopicsCard chat={chat} onNavigate={onNavigate} />
         </div>
       )}
       {images.length > 0 && (
-        <div className="flex max-h-96 shrink-0 flex-col gap-2 overflow-y-auto border-t border-zinc-200/60 px-4 pb-4 pt-3">
-          <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+        <div
+          className={`${card} flex max-h-96 shrink-0 flex-col gap-2 overflow-y-auto`}
+        >
+          <h4 className="px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
             Media
           </h4>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2 px-1 pb-1">
             {images.map((src, i) => (
               <img
                 key={i}
@@ -38,6 +42,6 @@ export default function UtilitiesPanel({
           </div>
         </div>
       )}
-    </>
+    </div>
   )
 }

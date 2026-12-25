@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { getChatChatChatUuidGet, listModelsModelsGet } from '../client'
-import type { ChatDetail, Message, ModelInfo } from '../client'
+import type { ChatDetail, Message, ModelInfo, PersonaOut } from '../client'
 import {
   Bug,
   ChevronLeft,
@@ -10,9 +10,11 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
+import CastMenu from '../components/CastMenu'
 import ChatMessage from '../components/ChatMessage'
 import type { DebugInfo } from '../components/DebugPanel'
 import ModelSelect from '../components/ModelSelect'
+import PersonaSelect from '../components/PersonaSelect'
 import UtilitiesPanel from '../components/UtilitiesPanel'
 import { fileToDataUrl } from '../lib/images'
 import { formatTokens, timeAgo } from '../lib/format'
@@ -25,6 +27,9 @@ export default function ChatPage({
   const { uuid } = useParams<{ uuid: string }>()
   const navigate = useNavigate()
   const [chat, setChat] = useState<ChatDetail | null>(null)
+  const [pendingPersona, setPendingPersona] = useState<PersonaOut | null>(
+    null
+  )
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [thinkEnabled, setThinkEnabled] = useState(false)
@@ -178,6 +183,7 @@ export default function ChatPage({
           debug: debugMode,
           think: thinkEnabled && thinkSupported,
           model: selectedModel || null,
+          persona_id: !uuid ? (pendingPersona?.id ?? null) : null,
           images: sentImages.length ? sentImages : null,
         }),
       })
@@ -216,13 +222,24 @@ export default function ChatPage({
             setMessages((m) => {
               const copy = [...m]
               copy[copy.length - 1] = {
-                role: 'assistant',
+                ...copy[copy.length - 1],
                 content: copy[copy.length - 1].content + data.token,
               }
               return copy
             })
           } else if (data.chat_id) {
             newChatId = data.chat_id
+          }
+          if (data.persona) {
+            setMessages((m) => {
+              const copy = [...m]
+              copy[copy.length - 1] = {
+                ...copy[copy.length - 1],
+                persona_name: data.persona,
+                persona_avatar_url: data.persona_avatar ?? null,
+              }
+              return copy
+            })
           }
           if (data.done) streamDone = true
         }
@@ -254,6 +271,13 @@ export default function ChatPage({
             >
               <PanelLeft size={18} />
             </button>
+            {uuid && chat && (
+              <CastMenu
+                chatUuid={uuid}
+                persona={chat.persona}
+                onChanged={refreshMeta}
+              />
+            )}
             <h2 className="truncate text-sm font-medium text-teal-deep">
               {chat?.title || (uuid ? '…' : 'New chat')}
             </h2>
@@ -340,7 +364,7 @@ export default function ChatPage({
 
           <div className="flex min-w-0 flex-1 flex-col">
             <div
-              className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto px-6 pb-6"
+              className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-6"
               onScroll={(e) => {
                 const el = e.currentTarget
                 stickToBottom.current =
@@ -401,6 +425,7 @@ export default function ChatPage({
                     thinkingModel={
                       (selectedModel || 'model').split('/').pop() ?? 'model'
                     }
+                    personaName={msg.persona_name}
                     debug={
                       isUserDebugIndex(debugInfo, i) ? debugInfo : null
                     }
@@ -447,7 +472,16 @@ export default function ChatPage({
                     e.target.value = ''
                   }}
                 />
-                <div className="flex items-end gap-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  {(!uuid || chat) && (
+                    <PersonaSelect
+                      chatUuid={uuid}
+                      persona={chat?.persona}
+                      localPersona={pendingPersona}
+                      onChanged={refreshMeta}
+                      onLocalSelect={setPendingPersona}
+                    />
+                  )}
                   <ModelSelect
                     models={models}
                     value={selectedModel}
@@ -455,32 +489,30 @@ export default function ChatPage({
                     think={thinkEnabled}
                     onThinkChange={setThinkEnabled}
                   />
-                  <div className="flex min-w-0 flex-1 items-end gap-2">
-                    <textarea
-                      ref={textareaRef}
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault()
-                          send()
-                        }
-                      }}
-                      placeholder="What's on your mind?"
-                      rows={1}
-                      className="no-scrollbar flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-teal-deep/40 focus:border-teal-soft"
-                    />
-                    {visionSupported && models.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700"
-                        title="Attach image"
-                      >
-                        <ImagePlus size={16} />
-                      </button>
-                    )}
-                  </div>
+                  {visionSupported && models.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="order-3 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 md:order-4"
+                      title="Attach image"
+                    >
+                      <ImagePlus size={16} />
+                    </button>
+                  )}
+                  <textarea
+                    ref={textareaRef}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        send()
+                      }
+                    }}
+                    placeholder="What's on your mind?"
+                    rows={1}
+                    className="no-scrollbar order-4 min-w-0 flex-1 basis-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-teal-deep/40 focus:border-teal-soft md:order-3 md:basis-0"
+                  />
                 </div>
               </div>
             </div>
@@ -511,7 +543,7 @@ export default function ChatPage({
               <X size={16} />
             </button>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col px-4 pb-4">
+          <div className="flex min-h-0 flex-1 flex-col">
             <UtilitiesPanel
               chat={chat}
               images={chatImages}

@@ -2,6 +2,8 @@ import uuid
 
 from pydantic import BaseModel
 
+from schema.persona import ChatPersonaInfo
+
 
 class ChatRequest(BaseModel):
     query: str
@@ -9,12 +11,15 @@ class ChatRequest(BaseModel):
     debug: bool = False
     think: bool = False
     model: str | None = None
+    persona_id: int | None = None  # force a persona; persists as the chat's persona
     images: list[str] | None = None  # base64-encoded images for vision models
 
 
 class ChatResponse(BaseModel):
     chat_id: str
     answer: str
+    persona: str
+    persona_avatar: str | None = None
 
 
 class ChatSummary(BaseModel):
@@ -29,6 +34,8 @@ class Message(BaseModel):
     role: str
     content: str
     images: list[str] | None = None  # data-URLs, user messages only
+    persona_name: str | None = None  # assistant messages: which persona replied
+    persona_avatar_url: str | None = None  # avatar image URL, if the persona has one
 
 
 class SegmentInfo(BaseModel):
@@ -49,6 +56,7 @@ class ChatDetail(BaseModel):
     updated_at: str
     messages: list[Message]
     segments: list[SegmentInfo]
+    persona: ChatPersonaInfo | None  # the chat's persona
 
 
 class ChatUpdate(BaseModel):

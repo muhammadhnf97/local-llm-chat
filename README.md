@@ -80,8 +80,6 @@ pnpm install
 pnpm dev          # http://localhost:5173 (proxies /api → :8888)
 ```
 
-API docs: http://localhost:8888/docs
-
 ## API
 
 | Method | Path | Description |

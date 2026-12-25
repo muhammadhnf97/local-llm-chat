@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from database.db import register_db
 from routers.chat import router as chat_router
 from routers.models import router as models_router
-from routers.traffic import router as traffic_router
+from routers.personas import router as personas_router
 
 app = FastAPI(
     title="PicLabel API",
@@ -15,7 +15,7 @@ register_db(app)
 
 app.include_router(chat_router)
 app.include_router(models_router)
-app.include_router(traffic_router)
+app.include_router(personas_router)
 
 
 @app.get("/")

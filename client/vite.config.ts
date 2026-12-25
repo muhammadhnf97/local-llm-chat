@@ -17,6 +17,9 @@ export default defineConfig({
       '/images': {
         target: 'http://localhost:8888',
       },
+      '/personas': {
+        target: 'http://localhost:8888',
+      },
     },
   },
 })

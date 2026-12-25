@@ -34,6 +34,11 @@
 ⬜ Ollama model browser — fetch registry catalog, filter by local specs
   (RAM/chip, cross-platform: macOS + Linux) with fit verdicts + install
   button; detect whether Ollama is installed/running first
-⬜ Persona — new `persona` table (preset + custom prompts), chat-scoped
-  third prompt layer after global rules and per-model prompt
+✅ Personas — `persona` table {name, prompt, description, model,
+  avatar, is_builtin}; one persona per chat (`chat.persona_id`, default
+  assistant-1); persona prompt replaces `llm_model.prompt` (dropped);
+  per-persona model override; profile avatars (1 MB image upload,
+  mime-validated); CRUD in Settings, pickers in chat header + input bar
+⬜ Group chat (deferred) — multi-persona roster per chat, auto-routing,
+  personas conversing; current design is strictly single-persona
 ```

@@ -4,46 +4,97 @@ What happens between `POST /chat/stream` and the model seeing the prompt.
 
 ```mermaid
 flowchart TD
-    A[POST /chat/stream<br/>query + chat_id + debug flag] --> B{chat_id<br/>provided?}
-    B -->|yes| C[Chat.get_or_none uuid<br/>404 if missing]
-    B -->|no| D["Chat.create<br/>title = first 50 chars"]
-    C --> E[build_messages]
+    A["POST /chat/stream<br/>query + chat_id + model + persona_id?<br/>+ think + images + debug"] --> B{chat_id<br/>provided?}
+    B -->|yes| C["Chat.get_or_none uuid<br/>404 if missing"]
+    B -->|no| D["Chat.create<br/>title = first 50 chars<br/>persona = assistant-1 (default)"]
+    C --> E[resolve persona]
     D --> E
 
-    subgraph BUILD["build_messages — assemble prompt"]
-        E --> F["Fetch raw tail:<br/>Context WHERE id > watermark"]
-        F --> G["embed query → 768-dim vec<br/>used for gate + RAG"]
-        G --> H["Load Segment rows for chat"]
-        H --> I["Gate EACH segment summary:<br/>orientation → all injected<br/>else cosine_sim ≥ 0.5"]
-        I --> J["Raw tail → user/assistant pairs<br/>each capped 1200 chars"]
-        J --> O["Hybrid retrieval:<br/>vec KNN + BM25, chat-filtered"]
-        O --> P["Score floors:<br/>vec sim ≥ 0.45 · BM25 ≥ 30% of top<br/>top 6, ≤800 chars each, id ≤ watermark"]
-        P --> Q{hits found?}
-        Q -->|yes| R["INJECT 'Relevant earlier exchanges'"]
-        Q -->|no| S[skip]
-        R --> T[Append user query]
-        S --> T
+    subgraph PERSONA["Persona & model resolution"]
+        E --> F{"persona_id<br/>in request?"}
+        F -->|yes| G["Persona.get_or_none<br/>manual override"]
+        F -->|no| H{"chat.persona_id<br/>set?"}
+        H -->|yes| I["that persona"]
+        H -->|no| J["default_persona()<br/>builtin assistant-1"]
+        G --> K["model = persona.model<br/>→ body.model → ★ default"]
+        I --> K
+        J --> K
+        K --> L["LLMModel.get_or_none<br/>caps → vision gate on images"]
     end
 
-    T --> U{debug flag?}
-    U -->|yes| V["SSE: structured debug event<br/>→ labeled panel under user bubble"]
-    U -->|no| W
-    V --> W["llm_stream → Ollama model<br/>SSE tokens → browser"]
+    L --> M[build_messages]
 
-    W --> X["save_exchange:<br/>INSERT Context row<br/>chat.tokens += usage<br/>store_exchange → vec + BM25<br/>(skipped for meta-questions)"]
-    X --> Y["SSE: debug_usage event<br/>prompt/completion/total tokens"]
-    Y --> Z["Background: maybe_compress<br/>if unsummarized ≥ 10:<br/>embed questions → split at topic shifts<br/>→ one Segment per topic chunk"]
+    subgraph BUILD["build_messages — assemble prompt"]
+        M --> N["System: SYSTEM_PROMPT<br/>(global rules)"]
+        N --> O["System: persona.prompt<br/>(persona layer — replaces<br/>old per-model prompt)"]
+        O --> P["Fetch raw tail:<br/>Context WHERE id > watermark"]
+        P --> Q["embed query → 768-dim vec<br/>used for gate + RAG"]
+        Q --> R["Load Segment rows for chat"]
+        R --> S["Gate EACH segment summary:<br/>orientation → all injected<br/>else cosine_sim ≥ 0.5"]
+        S --> T["Raw tail → user/assistant pairs<br/>each capped 1200 chars"]
+        T --> U["Re-attach images from recent<br/>exchanges when query refs them<br/>(≤4 exchanges)"]
+        U --> V["Hybrid retrieval:<br/>vec KNN + BM25, chat-filtered"]
+        V --> W["Score floors:<br/>vec sim ≥ 0.45 · BM25 ≥ 30% of top<br/>top 6, ≤800 chars each, id ≤ watermark"]
+        W --> X{hits found?}
+        X -->|yes| Y["INJECT 'Relevant earlier exchanges'"]
+        X -->|no| Z[skip]
+        Y --> AA[Append user query<br/>+ images if vision model]
+        Z --> AA
+    end
+
+    AA --> AB["SSE event 1: {persona, persona_avatar}<br/>→ name + avatar on bubble<br/>from the start"]
+    AB --> AC{debug flag?}
+    AC -->|yes| AD["SSE: structured debug event<br/>→ labeled panel under user bubble"]
+    AC -->|no| AE
+    AD --> AE["llm_stream → persona's model<br/>SSE tokens + thinking → browser"]
+
+    AE --> AF["save_exchange:<br/>INSERT Context (persona_id)<br/>chat.tokens += usage<br/>store_exchange → vec + BM25<br/>(skipped for meta-questions)"]
+    AF --> AG["SSE: debug_usage event<br/>prompt/completion/total tokens"]
+    AG --> AH["SSE done: {chat_id, persona, done}"]
+    AH --> AI["Background: maybe_compress<br/>if unsummarized ≥ 10:<br/>embed questions → split at topic shifts<br/>→ one Segment per topic chunk"]
 ```
 
 ## Layers
 
 | Layer | Mechanism | Purpose |
 |---|---|---|
-| System prompt | `SYSTEM_PROMPT` constant | Persona + topic-shift rules + memory clause |
+| System prompt | `SYSTEM_PROMPT` constant | Global rules: honesty, relevance, memory clause |
+| Persona prompt | `persona.prompt` — the chat's single persona | Role/behavior; **replaces** the old `llm_model.prompt` |
 | Segment summaries | `segment` table, gated per segment by cosine sim / orientation regex | Gist of old topics, injected only when relevant |
 | Raw tail | `Context` rows after watermark (`max(legacy_wm, last segment end_id)`), ≤1200 chars/exchange | Recent exchanges verbatim — the coherence layer |
 | RAG hits | vec KNN (sim ≥ 0.45) + BM25 (≥ 30% of top), `id ≤ watermark`, ≤800 chars/hit, top 6 | Recall of older exchanges; may return zero |
-| Question | user query, last message | What the model actually answers |
+| Question | user query (+ images for vision models), last message | What the model actually answers |
+
+## Persona & model resolution
+
+Every chat has **exactly one persona** (`chat.persona_id`, FK):
+
+- New chats auto-assign the builtin `assistant-1`
+- `PATCH /chat/{uuid}/persona` switches it — from the header cast menu or the input-bar persona dropdown
+- `persona_id` in `ChatRequest` **persists**: it becomes the chat's persona, not just a per-message override. This is how a persona chosen on the new-chat screen (no chat exists yet to PATCH) survives the first message
+- Fallback chain: request override → chat's persona → `assistant-1`
+
+Model resolution is a separate chain: `persona.model` → request `model` → ★ default model. A persona can pin its own engine; otherwise the input-bar dropdown wins.
+
+`llm_model.prompt` is **gone** — field dropped from schema and DB. Personas own the system prompt.
+
+## Persona avatars
+
+`persona.avatar` is an optional image filename in `server/uploads/`:
+
+- Upload via `PATCH /personas/{id}` (`avatar` data-URL; `""` clears); creation accepts it too
+- **Validated server-side**: must sniff as real png/jpg/gif/webp magic bytes, decoded size ≤ 1 MB — fake or oversized data-URLs get a 400
+- Served at `GET /personas/{id}/avatar`; the client falls back to a colored initial letter when absent or broken
+- Uploaded files get meaningful names: `persona-{name}-{id}.{ext}` for avatars, `{chat-title}-{context-id}-{n}.{ext}` for chat images
+- `avatar_url` flows through `PersonaOut`, `ChatPersonaInfo`, per-message `persona_avatar_url`, and the SSE events — bubbles show the picture, not just the name
+
+## SSE event order (`/chat/stream`)
+
+1. `persona` + `persona_avatar` — which persona is answering (drives the name label and avatar immediately)
+2. `debug` — structured prompt sections (only when `debug: true`)
+3. `thinking` / `token` — streamed as generated
+4. `debug_usage` — real token counts (debug only)
+5. `chat_id` + `persona` + `persona_avatar` + `done` — final event
 
 ## Compression (see `segment-compression.md`)
 
@@ -62,7 +113,7 @@ consecutive similarity < 0.4, merges groups < 2 rows, and writes one
 
 `debug: true` on the request emits two SSE events:
 
-1. `debug` (before streaming) — structured sections: system prompt, per-segment gate decisions (label, sim, injected/skipped), raw tail, RAG hits with candidate counts, question
+1. `debug` (before streaming) — structured sections: system prompt (incl. persona prompt), per-segment gate decisions (label, sim, injected/skipped), raw tail, RAG hits with candidate counts, question
 2. `debug_usage` (after streaming) — real token counts: `prompt_eval_count`, `eval_count`, total
 
 Rendered as a labeled collapsible panel under the triggering user bubble, with a copy-to-clipboard button.
