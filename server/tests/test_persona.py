@@ -16,16 +16,6 @@ PNG_B64 = (
 )
 
 
-@pytest.fixture()
-async def db():
-    await Tortoise.init(
-        db_url="sqlite://:memory:", modules={"models": ["models"]}
-    )
-    await Tortoise.generate_schemas()
-    yield
-    await Tortoise.close_connections()
-
-
 async def make_chat() -> Chat:
     return await Chat.create(
         title="test", created_by="user", updated_by="user"
@@ -41,7 +31,9 @@ async def make_persona(name: str) -> Persona:
 async def test_default_persona_seeds_builtin(db):
     p = await default_persona()
     assert p.is_builtin
-    assert p.name == "assistant-1"
+    from routers.personas import ASSISTANT_1
+
+    assert p.name == ASSISTANT_1["name"]
 
 
 async def test_route_falls_back_to_default(db):
@@ -134,3 +126,36 @@ async def test_apply_avatar_accepts_valid(db, tmp_path, monkeypatch):
     await personas_router._apply_avatar(p, "")
     assert p.avatar is None
     assert not (tmp_path / old).exists()
+
+
+async def test_persona_prompt_has_name_anchor(db):
+    from routers.personas import persona_prompt
+
+    p = await make_persona("Perlica")
+    assert persona_prompt(p) == "You are Perlica. p"
+
+
+async def test_forced_persona_ignored_once_chat_has_messages(db):
+    """Locking: persona_id in a request only applies to a fresh chat — a
+    foreign voice in the raw tail is indistinguishable from the model's own."""
+    from models.context import Chat, Context
+    from models.persona import Persona
+    from routers.chat import route_persona
+
+    other = await Persona.create(
+        name="latecomer", prompt="x", created_by="t", updated_by="t"
+    )
+    builtin = await Persona.create(
+        name="builtin", prompt="x", is_builtin=True,
+        created_by="t", updated_by="t",
+    )
+    chat = await Chat.create(title="t", created_by="t", updated_by="t")
+    await Context.create(
+        chat=chat, question="q", answer="a",
+        created_by="t", updated_by="t",
+    )
+
+    chosen = await route_persona(chat, forced_id=other.id)
+    assert chosen.id == builtin.id
+    await chat.refresh_from_db()
+    assert chat.persona_id != other.id

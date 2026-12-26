@@ -1,65 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
 import type { ChatPersonaInfo } from '../client'
 import PersonaAvatar from './PersonaAvatar'
-import PersonaPicker from './PersonaPicker'
 
+/** The chat's persona, shown in the header. Read-only: personas are
+ *  locked once a conversation exists, so there is nothing to pick here. */
 export default function CastMenu({
-  chatUuid,
   persona,
-  onChanged,
 }: {
-  chatUuid: string
-  persona: ChatPersonaInfo | null
-  onChanged: () => void
+  persona: ChatPersonaInfo
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [open])
-
   return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex cursor-pointer items-center"
-        title={persona ? `Persona: ${persona.name}` : 'No persona'}
-      >
-        <div className="flex -space-x-2">
-          <span
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-soft text-[11px] font-bold text-white ring-2 ring-white"
-            title="You"
-          >
-            U
-          </span>
-          {persona && (
-            <PersonaAvatar
-              name={persona.name}
-              url={persona.avatar_url}
-              className="h-7 w-7 text-[11px] ring-2 ring-white"
-            />
-          )}
-        </div>
-      </button>
-
-      {open && (
-        <div className="absolute left-0 top-full z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl bg-white p-3 shadow-lg ring-1 ring-zinc-200">
-          <PersonaPicker
-            chatUuid={chatUuid}
-            current={persona}
-            onChanged={onChanged}
-          />
-        </div>
-      )}
-    </div>
+    <span
+      className="flex items-center gap-1.5 rounded-full bg-zinc-100 py-0.5 pl-0.5 pr-2 text-xs text-zinc-500"
+      title={`${persona.name}${persona.model ? ` · ${persona.model}` : ''}`}
+    >
+      <PersonaAvatar
+        name={persona.name}
+        url={persona.avatar_url}
+        className="h-5 w-5 text-[10px]"
+      />
+      <span className="max-w-24 truncate">{persona.name}</span>
+    </span>
   )
 }

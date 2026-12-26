@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { getChatChatChatUuidGet, listModelsModelsGet } from '../client'
-import type { ChatDetail, Message, ModelInfo, PersonaOut } from '../client'
+import type { ChatDetail, Message, ModelInfo } from '../client'
 import {
   Bug,
   ChevronLeft,
   ImagePlus,
   PanelLeft,
+  Square,
   Wrench,
   X,
 } from 'lucide-react'
@@ -27,9 +28,9 @@ export default function ChatPage({
   const { uuid } = useParams<{ uuid: string }>()
   const navigate = useNavigate()
   const [chat, setChat] = useState<ChatDetail | null>(null)
-  const [pendingPersona, setPendingPersona] = useState<PersonaOut | null>(
-    null
-  )
+  const [pendingPersonaId, setPendingPersonaId] = useState<
+    number | null
+  >(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [thinkEnabled, setThinkEnabled] = useState(false)
@@ -47,6 +48,8 @@ export default function ChatPage({
   const [utilsOpen, setUtilsOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [debugMode, setDebugMode] = useState(
     () => localStorage.getItem('piclabel-debug') === '1'
@@ -59,6 +62,7 @@ export default function ChatPage({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const stickToBottom = useRef(true)
   const smoothScroll = useRef(false)
+  const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     listModelsModelsGet().then(({ data }) => {
@@ -98,6 +102,7 @@ export default function ChatPage({
       if (data) {
         setChat(data)
         setMessages(data.messages)
+        setHasMore(data.has_more ?? false)
       } else {
         setChat(null)
         setMessages([])
@@ -116,6 +121,22 @@ export default function ChatPage({
       smoothScroll.current = false
     }
   }, [messages])
+
+  async function loadOlder() {
+    if (!uuid || loadingOlder) return
+    const cursor = messages.find((m) => m.id != null)?.id
+    if (cursor == null) return
+    setLoadingOlder(true)
+    const { data } = await getChatChatChatUuidGet({
+      path: { chat_uuid: uuid },
+      query: { before_id: cursor },
+    })
+    if (data) {
+      setMessages((cur) => [...data.messages, ...cur])
+      setHasMore(data.has_more ?? false)
+    }
+    setLoadingOlder(false)
+  }
 
   async function refreshMeta() {
     if (!uuid) return
@@ -149,6 +170,10 @@ export default function ChatPage({
     }
   }
 
+  function stop() {
+    abortRef.current?.abort()
+  }
+
   async function send() {
     const query =
       input.trim() || (pendingImages.length ? '(see attached image)' : '')
@@ -173,17 +198,20 @@ export default function ChatPage({
       { role: 'assistant', content: '' },
     ])
 
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
     try {
       const res = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+      signal: ctrl.signal,
         body: JSON.stringify({
           query,
           chat_id: uuid ?? null,
           debug: debugMode,
           think: thinkEnabled && thinkSupported,
           model: selectedModel || null,
-          persona_id: !uuid ? (pendingPersona?.id ?? null) : null,
+          persona_id: !uuid ? pendingPersonaId : null,
           images: sentImages.length ? sentImages : null,
         }),
       })
@@ -257,6 +285,7 @@ export default function ChatPage({
       }
     } catch {
       // nothing was persisted server-side — roll back both bubbles
+      const stopped = ctrl.signal.aborted
       setMessages((m) => m.slice(0, -2))
       setInput(query)
       if (sentImages.length) {
@@ -265,7 +294,9 @@ export default function ChatPage({
         )
       }
       setError(
-        'Failed to send — the model may be unreachable. Your message was not saved.'
+        stopped
+          ? 'Stopped — your message was not saved.'
+          : 'Failed to send — the model may be unreachable. Your message was not saved.'
       )
     } finally {
       setSending(false)
@@ -285,11 +316,7 @@ export default function ChatPage({
               <PanelLeft size={18} />
             </button>
             {uuid && chat && (
-              <CastMenu
-                chatUuid={uuid}
-                persona={chat.persona}
-                onChanged={refreshMeta}
-              />
+              chat.persona && <CastMenu persona={chat.persona} />
             )}
             <h2 className="truncate text-sm font-medium text-teal-deep">
               {chat?.title || (uuid ? '…' : 'New chat')}
@@ -416,6 +443,16 @@ export default function ChatPage({
               )}
 
               <div className="mx-auto flex max-w-3xl flex-col gap-4">
+                {hasMore && (
+                  <button
+                    type="button"
+                    onClick={loadOlder}
+                    disabled={loadingOlder}
+                    className="mx-auto rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-500 hover:bg-zinc-50 disabled:opacity-50"
+                  >
+                    {loadingOlder ? 'Loading…' : 'Load earlier messages'}
+                  </button>
+                )}
                 {error && (
                   <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
                     <span>{error}</span>
@@ -489,10 +526,13 @@ export default function ChatPage({
                   {(!uuid || chat) && (
                     <PersonaSelect
                       chatUuid={uuid}
-                      persona={chat?.persona}
-                      localPersona={pendingPersona}
-                      onChanged={refreshMeta}
-                      onLocalSelect={setPendingPersona}
+                      value={
+                        uuid
+                          ? (chat?.persona?.id ?? null)
+                          : pendingPersonaId
+                      }
+                      onChange={setPendingPersonaId}
+                      chatModel={selectedModel}
                     />
                   )}
                   <ModelSelect
@@ -526,6 +566,16 @@ export default function ChatPage({
                     rows={1}
                     className="no-scrollbar order-4 min-w-0 flex-1 basis-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-teal-deep/40 focus:border-teal-soft md:order-3 md:basis-0"
                   />
+                  {sending && (
+                    <button
+                      type="button"
+                      onClick={stop}
+                      className="order-5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-500 hover:bg-rose-100"
+                      title="Stop generating — nothing will be saved"
+                    >
+                      <Square size={14} fill="currentColor" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, CreatePersonaPersonasPostData, CreatePersonaPersonasPostErrors, CreatePersonaPersonasPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, DeletePersonaPersonasPersonaIdDeleteData, DeletePersonaPersonasPersonaIdDeleteErrors, DeletePersonaPersonasPersonaIdDeleteResponses, GetAvatarPersonasPersonaIdAvatarGetData, GetAvatarPersonasPersonaIdAvatarGetErrors, GetAvatarPersonasPersonaIdAvatarGetResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetImageImagesImageIdGetData, GetImageImagesImageIdGetErrors, GetImageImagesImageIdGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetResponses, ListPersonasPersonasGetData, ListPersonasPersonasGetResponses, ReadRootGetData, ReadRootGetResponses, SetChatPersonaChatChatUuidPersonaPatchData, SetChatPersonaChatChatUuidPersonaPatchErrors, SetChatPersonaChatChatUuidPersonaPatchResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses, UpdatePersonaPersonasPersonaIdPatchData, UpdatePersonaPersonasPersonaIdPatchErrors, UpdatePersonaPersonasPersonaIdPatchResponses } from './types.gen';
+import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, CreatePersonaPersonasPostData, CreatePersonaPersonasPostErrors, CreatePersonaPersonasPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, DeletePersonaPersonasPersonaIdDeleteData, DeletePersonaPersonasPersonaIdDeleteErrors, DeletePersonaPersonasPersonaIdDeleteResponses, GetAvatarPersonasPersonaIdAvatarGetData, GetAvatarPersonasPersonaIdAvatarGetErrors, GetAvatarPersonasPersonaIdAvatarGetResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetImageImagesImageIdGetData, GetImageImagesImageIdGetErrors, GetImageImagesImageIdGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetResponses, ListPersonasPersonasGetData, ListPersonasPersonasGetResponses, LookupModelModelsLookupGetData, LookupModelModelsLookupGetErrors, LookupModelModelsLookupGetResponses, OllamaStatusOllamaStatusGetData, OllamaStatusOllamaStatusGetResponses, PullModelModelsPullPostData, PullModelModelsPullPostErrors, PullModelModelsPullPostResponses, ReadRootGetData, ReadRootGetResponses, SearchModelsModelsSearchGetData, SearchModelsModelsSearchGetErrors, SearchModelsModelsSearchGetResponses, SetChatPersonaChatChatUuidPersonaPatchData, SetChatPersonaChatChatUuidPersonaPatchErrors, SetChatPersonaChatChatUuidPersonaPatchResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses, UpdatePersonaPersonasPersonaIdPatchData, UpdatePersonaPersonasPersonaIdPatchErrors, UpdatePersonaPersonasPersonaIdPatchResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -70,7 +70,8 @@ export const deleteChatChatChatUuidDelete = <ThrowOnError extends boolean = fals
 /**
  * Get Chat
  *
- * Get a conversation with its full message history.
+ * Get a conversation's message history, newest-last. Paginate upwards
+ * with `before_id` (exclusive): pass the oldest exchange id you have.
  */
 export const getChatChatChatUuidGet = <ThrowOnError extends boolean = false>(options: Options<GetChatChatChatUuidGetData, ThrowOnError>): RequestResult<GetChatChatChatUuidGetResponses, GetChatChatChatUuidGetErrors, ThrowOnError> => (options.client ?? client).get<GetChatChatChatUuidGetResponses, GetChatChatChatUuidGetErrors, ThrowOnError>({ url: '/chat/{chat_uuid}', ...options });
 
@@ -89,9 +90,18 @@ export const updateChatChatChatUuidPatch = <ThrowOnError extends boolean = false
 });
 
 /**
+ * Ollama Status
+ *
+ * Is Ollama installed, and is it running? The models tab uses this
+ * to offer the official installer when nothing is there.
+ */
+export const ollamaStatusOllamaStatusGet = <ThrowOnError extends boolean = false>(options?: Options<OllamaStatusOllamaStatusGetData, ThrowOnError>): RequestResult<OllamaStatusOllamaStatusGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<OllamaStatusOllamaStatusGetResponses, unknown, ThrowOnError>({ url: '/ollama/status', ...options });
+
+/**
  * List Models
  *
- * Sync from Ollama, then return stored models.
+ * Return stored models. Syncs from Ollama only on first run — model
+ * inventory changes rarely, and the manual sync button covers it.
  */
 export const listModelsModelsGet = <ThrowOnError extends boolean = false>(options?: Options<ListModelsModelsGetData, ThrowOnError>): RequestResult<ListModelsModelsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListModelsModelsGetResponses, unknown, ThrowOnError>({ url: '/models', ...options });
 
@@ -107,6 +117,42 @@ export const syncModelsEndpointModelsSyncPost = <ThrowOnError extends boolean = 
  */
 export const updateModelModelsNamePatch = <ThrowOnError extends boolean = false>(options: Options<UpdateModelModelsNamePatchData, ThrowOnError>): RequestResult<UpdateModelModelsNamePatchResponses, UpdateModelModelsNamePatchErrors, ThrowOnError> => (options.client ?? client).patch<UpdateModelModelsNamePatchResponses, UpdateModelModelsNamePatchErrors, ThrowOnError>({
     url: '/models/{name}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Search Models
+ *
+ * Substring search over the ollama registry. There is no official
+ * search API — this parses the server-rendered HTML of ollama.com/search,
+ * then resolves real sizes in parallel from the manifest API. If the
+ * site's markup ever changes, this degrades to zero results (the exact
+ * `lookup` path is unaffected).
+ */
+export const searchModelsModelsSearchGet = <ThrowOnError extends boolean = false>(options: Options<SearchModelsModelsSearchGetData, ThrowOnError>): RequestResult<SearchModelsModelsSearchGetResponses, SearchModelsModelsSearchGetErrors, ThrowOnError> => (options.client ?? client).get<SearchModelsModelsSearchGetResponses, SearchModelsModelsSearchGetErrors, ThrowOnError>({ url: '/models/search', ...options });
+
+/**
+ * Lookup Model
+ *
+ * Does this model exist in the Ollama registry? Uses the same
+ * docker-registry manifest API that `ollama pull` itself uses —
+ * a HEAD-equivalent check without downloading anything. Sizes come
+ * from the real layer metadata.
+ */
+export const lookupModelModelsLookupGet = <ThrowOnError extends boolean = false>(options: Options<LookupModelModelsLookupGetData, ThrowOnError>): RequestResult<LookupModelModelsLookupGetResponses, LookupModelModelsLookupGetErrors, ThrowOnError> => (options.client ?? client).get<LookupModelModelsLookupGetResponses, LookupModelModelsLookupGetErrors, ThrowOnError>({ url: '/models/lookup', ...options });
+
+/**
+ * Pull Model
+ *
+ * Pull a model from the Ollama registry, streaming progress as SSE.
+ * Client disconnect cancels the download.
+ */
+export const pullModelModelsPullPost = <ThrowOnError extends boolean = false>(options: Options<PullModelModelsPullPostData, ThrowOnError>): RequestResult<PullModelModelsPullPostResponses, PullModelModelsPullPostErrors, ThrowOnError> => (options.client ?? client).post<PullModelModelsPullPostResponses, PullModelModelsPullPostErrors, ThrowOnError>({
+    url: '/models/pull',
     ...options,
     headers: {
         'Content-Type': 'application/json',

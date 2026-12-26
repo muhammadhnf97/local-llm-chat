@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from core.images import UPLOAD_DIR, decode_image, delete_upload, save_named_upload
 from models.context import Chat, Context
+from models.llm import default_model
 from models.persona import Persona
 from schema.persona import (
     ChatPersonaInfo,
@@ -17,8 +18,8 @@ from schema.persona import (
 router = APIRouter(tags=["personas"])
 
 ASSISTANT_1 = {
-    "name": "assistant-1",
-    "prompt": "You are assistant-1, a helpful general-purpose assistant.",
+    "name": "Assistant",
+    "prompt": "You are a helpful general-purpose assistant.",
     "description": (
         "general assistant — answers anything, the default fallback "
         "when no other persona fits"
@@ -33,7 +34,7 @@ async def default_persona() -> Persona:
     await ensure_personas()
     p = await Persona.get_or_none(is_builtin=True)
     if not p:
-        p = await Persona.order_by("id").first()
+        p = await Persona.all().order_by("id").first()
     return p
 
 
@@ -46,18 +47,26 @@ async def ensure_personas():
     )
 
 
+def persona_prompt(p: Persona) -> str:
+    """System prompt with identity anchor — the model must know its own
+    name or it can't tell itself apart from the user."""
+    return f"You are {p.name}. {p.prompt.strip()}"
+
+
 def avatar_url(p: Persona) -> str | None:
     # the filename embeds a per-upload uuid, so it cache-busts naturally
     return f"/personas/{p.id}/avatar?v={p.avatar}" if p.avatar else None
 
 
-def _out(p: Persona) -> PersonaOut:
+async def _out(p: Persona) -> PersonaOut:
+    fallback = await default_model()
     return PersonaOut(
         id=p.id,
         name=p.name,
         prompt=p.prompt,
         description=p.description,
         model=p.model,
+        effective_model=p.model or (fallback.name if fallback else None),
         is_builtin=p.is_builtin,
         avatar_url=avatar_url(p),
     )
@@ -86,7 +95,7 @@ async def _apply_avatar(p: Persona, raw: str | None):
 async def list_personas():
     await ensure_personas()
     return [
-        _out(p)
+        await _out(p)
         for p in await Persona.all().order_by("-is_builtin", "name")
     ]
 
@@ -107,7 +116,7 @@ async def create_persona(body: PersonaCreate):
     await _apply_avatar(p, body.avatar)
     if p.avatar:
         await p.save()
-    return _out(p)
+    return await _out(p)
 
 
 @router.patch("/personas/{persona_id}", response_model=PersonaOut)
@@ -128,7 +137,7 @@ async def update_persona(persona_id: int, body: PersonaUpdate):
     await _apply_avatar(p, body.avatar)
     p.updated_by = "user"
     await p.save()
-    return _out(p)
+    return await _out(p)
 
 
 @router.delete("/personas/{persona_id}")
@@ -156,6 +165,10 @@ async def set_chat_persona(chat_uuid: uuid.UUID, body: ChatPersonaSet):
     chat = await Chat.get_or_none(uuid=chat_uuid)
     if not chat:
         raise HTTPException(404, "chat not found")
+    if await Context.exists(chat=chat):
+        raise HTTPException(
+            400, "persona is locked once the conversation has messages"
+        )
     if body.persona_id is None:
         chat.persona = None
     else:
@@ -171,6 +184,7 @@ async def set_chat_persona(chat_uuid: uuid.UUID, body: ChatPersonaSet):
         name=chat.persona.name,
         is_builtin=chat.persona.is_builtin,
         avatar_url=avatar_url(chat.persona),
+        model=chat.persona.model,
     )
 
 

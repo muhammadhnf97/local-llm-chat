@@ -18,7 +18,14 @@ from core.llm import llm_response, llm_stream
 from core.search import search_keywords
 from core.rag import search_exchange, store_exchange, delete_exchanges
 from routers.models import default_model_name
-from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, cosine_sim, maybe_compress
+from core.utils import (
+    INDEX_SKIP_RE,
+    ORIENTATION_RE,
+    cosine_sim,
+    format_qa,
+    maybe_compress,
+    persona_names_for,
+)
 from models.context import Chat, Context
 from models.image import Image
 from models.llm import LLMModel
@@ -28,6 +35,7 @@ from routers.personas import (
     avatar_url as persona_avatar_url,
     default_persona,
     ensure_personas,
+    persona_prompt,
 )
 from schema.chat import (
     ChatDeleteResponse,
@@ -79,9 +87,12 @@ async def summary_vec(chat_id: int, text: str) -> list[float] | None:
 async def route_persona(
     chat: Chat, forced_id: int | None = None
 ) -> Persona:
-    """The chat's persona: manual override, else the assigned persona,
-    else the builtin fallback."""
-    if forced_id is not None:
+    """The chat's persona: manual override (only while the chat is
+    still empty), else the assigned persona, else the builtin fallback.
+    Personas are locked once a conversation has messages — a foreign
+    voice in the raw tail is indistinguishable from the model's own."""
+    fresh = not await Context.exists(chat=chat)
+    if forced_id is not None and fresh:
         forced = await Persona.get_or_none(id=forced_id)
         if forced:
             if chat.persona_id != forced.id:
@@ -210,6 +221,7 @@ async def build_messages(
                 img_row_ids.discard(r.id)
 
     tail_debug = []
+    tail_names = await persona_names_for(rows)
     for row in rows:
         if row.question and row.answer:
             q, a = row.question[:MAX_EXCHANGE_CHARS], row.answer[:MAX_EXCHANGE_CHARS]
@@ -222,7 +234,11 @@ async def build_messages(
                 ]
             messages.append(user_msg)
             messages.append({"role": "assistant", "content": a})
-            tail_debug.append({"question": q, "answer": a})
+            tail_debug.append({
+                "question": q,
+                "answer": a,
+                "persona": tail_names.get(row.persona_id),
+            })
 
     vec_ids = (
         await asyncio.to_thread(search_exchange, query_vec, chat.id, 15)
@@ -242,8 +258,13 @@ async def build_messages(
         "exchanges": [],
     }
     if hits:
+        hit_names = await persona_names_for(hits)
         block = "\n".join(
-            f"Q: {r.question[:MAX_HIT_CHARS]}\nA: {r.answer[:MAX_HIT_CHARS]}"
+            format_qa(
+                r.question[:MAX_HIT_CHARS],
+                r.answer[:MAX_HIT_CHARS],
+                hit_names.get(r.persona_id),
+            )
             for r in hits
         )
         messages.append({
@@ -254,6 +275,7 @@ async def build_messages(
             rag_debug["exchanges"].append({
                 "question": r.question[:MAX_HIT_CHARS],
                 "answer": r.answer[:MAX_HIT_CHARS],
+                "persona": hit_names.get(r.persona_id),
             })
 
     last_msg: dict = {"role": "user", "content": query}
@@ -347,7 +369,7 @@ async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
     )
     _, image_parts, images = await resolve_request(body, model)
     messages, _ = await build_messages(
-        chat, body.query, persona.prompt, images
+        chat, body.query, persona_prompt(persona), images
     )
 
     answer, used = await llm_response(messages, model=model, think=body.think)
@@ -374,7 +396,7 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     )
     _, image_parts, images = await resolve_request(body, model)
     messages, debug = await build_messages(
-        chat, body.query, persona.prompt, images
+        chat, body.query, persona_prompt(persona), images
     )
 
     async def events():
@@ -439,16 +461,24 @@ async def list_chats():
 
 
 @router.get("/chat/{chat_uuid}", response_model=ChatDetail)
-async def get_chat(chat_uuid: uuid.UUID):
-    """Get a conversation with its full message history."""
+async def get_chat(
+    chat_uuid: uuid.UUID,
+    before_id: int | None = None,
+    limit: int = 100,
+):
+    """Get a conversation's message history, newest-last. Paginate upwards
+    with `before_id` (exclusive): pass the oldest exchange id you have."""
     chat = await Chat.get_or_none(uuid=chat_uuid)
     if not chat:
         raise HTTPException(404, "chat not found")
+    qs = Context.filter(chat=chat)
+    if before_id is not None:
+        qs = qs.filter(id__lt=before_id)
     rows = (
-        await Context.filter(chat=chat)
-        .order_by("id")
-        .prefetch_related("images")
+        await qs.order_by("-id").limit(limit + 1).prefetch_related("images")
     )
+    has_more = len(rows) > limit
+    rows = list(reversed(rows[:limit]))
     segments = await Segment.filter(chat=chat).order_by("start_id")
     if not chat.persona_id:
         # legacy chat predating personas — adopt the default
@@ -469,7 +499,7 @@ async def get_chat(chat_uuid: uuid.UUID):
     }
     messages = []
     for row in rows:
-        user_msg = {"role": "user", "content": row.question}
+        user_msg = {"role": "user", "content": row.question, "id": row.id}
         if row.images:
             user_msg["images"] = [f"/images/{im.id}" for im in row.images]
         messages.append(user_msg)
@@ -488,12 +518,14 @@ async def get_chat(chat_uuid: uuid.UUID):
         "message_count": len(rows),
         "updated_at": chat.updated_at.isoformat(),
         "messages": messages,
+        "has_more": has_more,
         "persona": (
             {
                 "id": chat.persona.id,
                 "name": chat.persona.name,
                 "is_builtin": chat.persona.is_builtin,
                 "avatar_url": persona_avatar_url(chat.persona),
+                "model": chat.persona.model,
             }
             if chat.persona
             else None

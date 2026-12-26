@@ -47,6 +47,10 @@ export type ChatDetail = {
      */
     messages: Array<Message>;
     /**
+     * Has More
+     */
+    has_more?: boolean;
+    /**
      * Segments
      */
     segments: Array<SegmentInfo>;
@@ -73,6 +77,10 @@ export type ChatPersonaInfo = {
      * Avatar Url
      */
     avatar_url?: string | null;
+    /**
+     * Model
+     */
+    model?: string | null;
 };
 
 /**
@@ -200,6 +208,10 @@ export type Message = {
      */
     content: string;
     /**
+     * Id
+     */
+    id?: number | null;
+    /**
      * Images
      */
     images?: Array<string> | null;
@@ -236,6 +248,42 @@ export type ModelInfo = {
 };
 
 /**
+ * ModelLookup
+ */
+export type ModelLookup = {
+    /**
+     * Query
+     */
+    query: string;
+    /**
+     * Exists
+     */
+    exists: boolean;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Size Bytes
+     */
+    size_bytes?: number;
+    /**
+     * Fit
+     */
+    fit?: string | null;
+};
+
+/**
+ * ModelPull
+ */
+export type ModelPull = {
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * ModelUpdate
  */
 export type ModelUpdate = {
@@ -247,6 +295,28 @@ export type ModelUpdate = {
      * Enabled
      */
     enabled?: boolean | null;
+};
+
+/**
+ * OllamaStatus
+ */
+export type OllamaStatus = {
+    /**
+     * Running
+     */
+    running: boolean;
+    /**
+     * Version
+     */
+    version?: string | null;
+    /**
+     * Installed
+     */
+    installed: boolean;
+    /**
+     * Download Url
+     */
+    download_url: string;
 };
 
 /**
@@ -299,6 +369,10 @@ export type PersonaOut = {
      * Model
      */
     model: string | null;
+    /**
+     * Effective Model
+     */
+    effective_model?: string | null;
     /**
      * Is Builtin
      */
@@ -529,7 +603,16 @@ export type GetChatChatChatUuidGetData = {
          */
         chat_uuid: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Before Id
+         */
+        before_id?: number | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
     url: '/chat/{chat_uuid}';
 };
 
@@ -580,6 +663,22 @@ export type UpdateChatChatChatUuidPatchResponses = {
 };
 
 export type UpdateChatChatChatUuidPatchResponse = UpdateChatChatChatUuidPatchResponses[keyof UpdateChatChatChatUuidPatchResponses];
+
+export type OllamaStatusOllamaStatusGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/ollama/status';
+};
+
+export type OllamaStatusOllamaStatusGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: OllamaStatus;
+};
+
+export type OllamaStatusOllamaStatusGetResponse = OllamaStatusOllamaStatusGetResponses[keyof OllamaStatusOllamaStatusGetResponses];
 
 export type ListModelsModelsGetData = {
     body?: never;
@@ -646,6 +745,95 @@ export type UpdateModelModelsNamePatchResponses = {
 };
 
 export type UpdateModelModelsNamePatchResponse = UpdateModelModelsNamePatchResponses[keyof UpdateModelModelsNamePatchResponses];
+
+export type SearchModelsModelsSearchGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Q
+         */
+        q: string;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/models/search';
+};
+
+export type SearchModelsModelsSearchGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SearchModelsModelsSearchGetError = SearchModelsModelsSearchGetErrors[keyof SearchModelsModelsSearchGetErrors];
+
+export type SearchModelsModelsSearchGetResponses = {
+    /**
+     * Response Search Models Models Search Get
+     *
+     * Successful Response
+     */
+    200: Array<ModelLookup>;
+};
+
+export type SearchModelsModelsSearchGetResponse = SearchModelsModelsSearchGetResponses[keyof SearchModelsModelsSearchGetResponses];
+
+export type LookupModelModelsLookupGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Q
+         */
+        q: string;
+    };
+    url: '/models/lookup';
+};
+
+export type LookupModelModelsLookupGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type LookupModelModelsLookupGetError = LookupModelModelsLookupGetErrors[keyof LookupModelModelsLookupGetErrors];
+
+export type LookupModelModelsLookupGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ModelLookup;
+};
+
+export type LookupModelModelsLookupGetResponse = LookupModelModelsLookupGetResponses[keyof LookupModelModelsLookupGetResponses];
+
+export type PullModelModelsPullPostData = {
+    body: ModelPull;
+    path?: never;
+    query?: never;
+    url: '/models/pull';
+};
+
+export type PullModelModelsPullPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PullModelModelsPullPostError = PullModelModelsPullPostErrors[keyof PullModelModelsPullPostErrors];
+
+export type PullModelModelsPullPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
 
 export type ListPersonasPersonasGetData = {
     body?: never;

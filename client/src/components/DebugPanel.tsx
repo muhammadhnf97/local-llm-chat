@@ -12,21 +12,26 @@ export interface DebugInfo {
   }[]
   orientation_match: boolean
   threshold: number
-  raw_tail: { question: string; answer: string }[]
+  raw_tail: { question: string; answer: string; persona?: string | null }[]
   rag: {
     vector_candidates: number
     keyword_candidates: number
     merged: number
     shown: number
-    exchanges: { question: string; answer: string }[]
+    exchanges: { question: string; answer: string; persona?: string | null }[]
   }
   question: string
   usage?: { prompt: number; completion: number; total: number } | null
 }
 
+type Exchange = { question: string; answer: string; persona?: string | null }
+
+function formatExchange(e: Exchange): string {
+  return `Q(user): ${e.question}\nA(${e.persona ?? 'assistant'}): ${e.answer}`
+}
+
 function debugToText(d: DebugInfo): string {
-  const ex = (e: { question: string; answer: string }) =>
-    `Q: ${e.question}\nA: ${e.answer}`
+  const ex = formatExchange
   return [
     '=== system prompt ===',
     d.system_prompt,
@@ -137,7 +142,7 @@ export default function DebugDetails({ debug }: { debug: DebugInfo }) {
               key={j}
               className="mt-1 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700"
             >
-              {`Q: ${ex.question}\nA: ${ex.answer}`}
+              {formatExchange(ex)}
             </pre>
           ))}
         </DebugSection>
@@ -150,7 +155,7 @@ export default function DebugDetails({ debug }: { debug: DebugInfo }) {
               key={j}
               className="mt-1 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700"
             >
-              {`Q: ${ex.question}\nA: ${ex.answer}`}
+              {formatExchange(ex)}
             </pre>
           ))}
         </DebugSection>

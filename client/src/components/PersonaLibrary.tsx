@@ -261,36 +261,34 @@ export default function PersonaLibrary({
                   )}
                 </span>
                 {p.model && (
-                  <span className="ml-auto shrink-0 rounded bg-zinc-100 px-1.5 py-px text-[9px] uppercase tracking-wide text-zinc-400">
+                  <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-px text-[9px] uppercase tracking-wide text-zinc-400">
                     {p.model}
                   </span>
                 )}
+                <div className="ml-auto flex items-center gap-1">
+                  <button
+                    onClick={() => startEdit(p)}
+                    className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600"
+                    title="Edit persona"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  {!p.is_builtin && (
+                    <button
+                      onClick={() => removePersona(p)}
+                      className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-red-50 hover:text-red-500"
+                      title="Delete persona"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
               </div>
               {p.description && (
                 <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-zinc-500">
                   {p.description}
                 </p>
               )}
-              <div className="mt-2 flex items-center gap-4 text-xs">
-                <button
-                  onClick={() => startEdit(p)}
-                  className="flex items-center gap-1 text-zinc-400 hover:text-zinc-600"
-                  title="Edit persona"
-                >
-                  <Pencil size={12} />
-                  edit
-                </button>
-                {!p.is_builtin && (
-                  <button
-                    onClick={() => removePersona(p)}
-                    className="flex items-center gap-1 text-zinc-400 hover:text-red-500"
-                    title="Delete persona"
-                  >
-                    <Trash2 size={12} />
-                    delete
-                  </button>
-                )}
-              </div>
             </div>
           ))}
         </div>

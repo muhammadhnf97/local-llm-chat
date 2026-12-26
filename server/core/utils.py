@@ -4,6 +4,7 @@ import re
 from core.embed import try_embed
 from core.llm import MODEL, llm_response
 from models.context import Chat, Context
+from models.persona import Persona
 from models.llm import default_model
 from models.segment import Segment
 
@@ -45,6 +46,26 @@ def _strip_md(text: str) -> str:
     return _MD.sub("", text)
 
 
+
+
+def format_qa(question: str, answer: str, persona_name: str | None) -> str:
+    """One exchange, speaker-labeled: Q(user) / A(persona). Attribution
+    keeps personas anchored to their voice and makes foreign speakers
+    visible in history."""
+    speaker = persona_name or "assistant"
+    return f"Q(user): {question}\nA({speaker}): {answer}"
+
+
+async def persona_names_for(rows: list[Context]) -> dict[int, str]:
+    """persona_id -> name for a batch of Context rows."""
+    ids = {r.persona_id for r in rows if r.persona_id}
+    if not ids:
+        return {}
+    return {
+        p.id: p.name
+        for p in await Persona.filter(id__in=ids)
+    }
+
 def cosine_sim(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b))
     na = sum(x * x for x in a) ** 0.5
@@ -54,8 +75,13 @@ def cosine_sim(a: list[float], b: list[float]) -> float:
 
 async def _compress_group(chat: Chat, rows: list[Context]) -> int:
     """Summarize one coherent group of rows into a Segment. Returns tokens used."""
+    names = await persona_names_for(rows)
     old_text = "\n".join(
-        f"Q: {_strip_code(r.question)}\nA: {_strip_code(r.answer)}"
+        format_qa(
+            _strip_code(r.question),
+            _strip_code(r.answer),
+            names.get(r.persona_id),
+        )
         for r in rows
     )
     model = await default_model()

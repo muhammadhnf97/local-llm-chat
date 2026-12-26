@@ -4,7 +4,7 @@ import base64
 
 from core.embed import try_embed
 from core.images import MAX_UPLOAD_BYTES, decode_image, save_named_upload, _slug
-from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, cosine_sim
+from core.utils import INDEX_SKIP_RE, ORIENTATION_RE, cosine_sim, format_qa
 
 # minimal valid 1x1 red PNG
 PNG_B64 = (
@@ -88,3 +88,13 @@ def test_try_embed_returns_none_on_failure(monkeypatch):
 
     monkeypatch.setattr(embed_mod, "embed", boom)
     assert try_embed("hello") is None
+
+
+def test_format_qa_labels_speakers():
+    out = format_qa("how are you", "fine", "teacher")
+    assert out == "Q(user): how are you\nA(teacher): fine"
+
+
+def test_format_qa_falls_back_to_assistant():
+    out = format_qa("hi", "hello", None)
+    assert "A(assistant): hello" in out

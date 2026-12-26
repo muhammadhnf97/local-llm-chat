@@ -1,9 +1,14 @@
+import shutil
+import sys
+from pathlib import Path
+
 import httpx
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 
 from core.llm import MODEL as FALLBACK_MODEL
 from models.llm import LLMModel, default_model
-from schema.llm import ModelInfo, ModelUpdate
+from schema.llm import ModelInfo, ModelLookup, ModelPull, ModelUpdate, OllamaStatus
 
 router = APIRouter(tags=["models"])
 
@@ -49,13 +54,53 @@ def to_info(m: LLMModel) -> ModelInfo:
     )
 
 
+def _ollama_installed() -> bool:
+    if shutil.which("ollama"):
+        return True
+    if sys.platform == "darwin":
+        return Path("/Applications/Ollama.app").exists()
+    return False
+
+
+_DOWNLOAD_URLS = {
+    "darwin": "https://ollama.com/download/Ollama.dmg",
+    "win32": "https://ollama.com/download/OllamaSetup.exe",
+}
+
+
+@router.get("/ollama/status", response_model=OllamaStatus)
+async def ollama_status():
+    """Is Ollama installed, and is it running? The models tab uses this
+    to offer the official installer when nothing is there."""
+    version = None
+    try:
+        async with httpx.AsyncClient(
+            base_url=OLLAMA_URL, timeout=1.5
+        ) as client:
+            r = await client.get("/api/version")
+            if r.status_code == 200:
+                version = r.json().get("version")
+    except httpx.HTTPError:
+        pass
+    return OllamaStatus(
+        running=version is not None,
+        version=version,
+        installed=_ollama_installed(),
+        download_url=_DOWNLOAD_URLS.get(
+            sys.platform, "https://ollama.com/download"
+        ),
+    )
+
+
 @router.get("/models", response_model=list[ModelInfo])
 async def list_models():
-    """Sync from Ollama, then return stored models."""
-    try:
-        await sync_models()
-    except httpx.HTTPError:
-        pass  # Ollama down — serve whatever is already in the DB
+    """Return stored models. Syncs from Ollama only on first run — model
+    inventory changes rarely, and the manual sync button covers it."""
+    if not await LLMModel.exists():
+        try:
+            await sync_models()
+        except httpx.HTTPError:
+            pass  # Ollama down — empty list until a manual sync
     models = await LLMModel.all().order_by("name")
     return [
         to_info(m) for m in models if "completion" in (m.capabilities or [])
@@ -88,3 +133,178 @@ async def update_model(name: str, body: ModelUpdate):
         model.enabled = body.enabled
     await model.save()
     return to_info(model)
+
+
+
+
+REGISTRY = "https://registry.ollama.ai"
+
+
+
+def total_ram() -> int:
+    """Physical memory in bytes. POSIX sysconf covers macOS and Linux."""
+    try:
+        import os
+
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):
+        return 0
+
+
+def fit_verdict(size_bytes: int) -> str | None:
+    """Would this model run well here? Cost is file size ×1.25 — weights
+    plus KV cache plus compute overhead. Apple Silicon shares RAM with the
+    GPU and macOS caps GPU memory well below total, so the thresholds are
+    conservative. Unknown size → no verdict."""
+    ram = total_ram()
+    if not ram or not size_bytes:
+        return None
+    cost = size_bytes * 1.25
+    if cost < ram * 0.5:
+        return "comfortable"
+    if cost < ram * 0.75:
+        return "tight"
+    return "wont_fit"
+
+
+@router.get("/models/search", response_model=list[ModelLookup])
+async def search_models(q: str, limit: int = 10):
+    """Substring search over the ollama registry. There is no official
+    search API — this parses the server-rendered HTML of ollama.com/search,
+    then resolves real sizes in parallel from the manifest API. If the
+    site's markup ever changes, this degrades to zero results (the exact
+    `lookup` path is unaffected)."""
+    import asyncio as aio
+    import re as re_mod
+
+    query = q.strip().lower()
+    if len(query) < 2:
+        return []
+    try:
+        async with httpx.AsyncClient(
+            timeout=8, follow_redirects=True
+        ) as client:
+            r = await client.get(
+                "https://ollama.com/search", params={"q": query}
+            )
+    except httpx.HTTPError:
+        raise HTTPException(502, "cannot reach ollama.com")
+    names = list(
+        dict.fromkeys(re_mod.findall(r'href="/library/([a-z0-9._-]+)"', r.text))
+    )[:limit]
+    if not names:
+        return []
+
+    async def size_of(name: str) -> int:
+        try:
+            async with httpx.AsyncClient(timeout=6) as client:
+                mr = await client.get(
+                    f"{REGISTRY}/v2/library/{name}/manifests/latest",
+                    headers={
+                        "Accept": "application/vnd.docker.distribution.manifest.v2+json"
+                    },
+                )
+            if mr.status_code != 200:
+                return 0
+            return sum(
+                layer.get("size", 0)
+                for layer in mr.json().get("layers", [])
+            )
+        except Exception:
+            return 0
+
+    sizes = await aio.gather(*(size_of(n) for n in names))
+    return [
+        ModelLookup(
+            query=q, exists=True, name=n, size_bytes=s, fit=fit_verdict(s)
+        )
+        for n, s in zip(names, sizes)
+    ]
+
+
+@router.get("/models/lookup", response_model=ModelLookup)
+async def lookup_model(q: str):
+    """Does this model exist in the Ollama registry? Uses the same
+    docker-registry manifest API that `ollama pull` itself uses —
+    a HEAD-equivalent check without downloading anything. Sizes come
+    from the real layer metadata."""
+    name = q.strip().lower()
+    if not name:
+        return ModelLookup(query=q, exists=False)
+    base, _, tag = name.partition(":")
+    tag = tag or "latest"
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            r = await client.get(
+                f"{REGISTRY}/v2/library/{base}/manifests/{tag}",
+                headers={
+                    "Accept": "application/vnd.docker.distribution.manifest.v2+json"
+                },
+            )
+    except httpx.HTTPError:
+        raise HTTPException(502, "cannot reach the ollama registry")
+    if r.status_code != 200:
+        return ModelLookup(query=q, exists=False)
+    try:
+        manifest = r.json()
+        size = sum(
+            layer.get("size", 0) for layer in manifest.get("layers", [])
+        )
+    except Exception:
+        size = 0
+    return ModelLookup(
+        query=q,
+        exists=True,
+        name=f"{base}:{tag}",
+        size_bytes=size,
+        fit=fit_verdict(size),
+    )
+
+
+@router.post("/models/pull")
+async def pull_model(body: ModelPull):
+    """Pull a model from the Ollama registry, streaming progress as SSE.
+    Client disconnect cancels the download."""
+    import json as jsonlib
+
+    async def events():
+        try:
+            async with httpx.AsyncClient(
+                base_url=OLLAMA_URL, timeout=None
+            ) as client:
+                async with client.stream(
+                    "POST", "/api/pull", json={"name": body.name}
+                ) as r:
+                    if r.status_code != 200:
+                        err = jsonlib.dumps({"error": f"ollama returned {r.status_code}"})
+                        yield f"data: {err}\n\n"
+                        return
+                    async for line in r.aiter_lines():
+                        if not line:
+                            continue
+                        try:
+                            chunk = jsonlib.loads(line)
+                        except jsonlib.JSONDecodeError:
+                            continue
+                        out = {
+                            "status": chunk.get("status"),
+                            "total": chunk.get("total"),
+                            "completed": chunk.get("completed"),
+                        }
+                        yield f"data: {jsonlib.dumps(out)}\n\n"
+                        if chunk.get("status") == "success":
+                            break
+            # register in the DB immediately — no manual sync needed
+            try:
+                await sync_models()
+            except httpx.HTTPError:
+                pass
+            yield f"data: {jsonlib.dumps({'status': 'done'})}\n\n"
+        except httpx.HTTPError as e:
+            yield f"data: {jsonlib.dumps({'error': str(e)})}\n\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
