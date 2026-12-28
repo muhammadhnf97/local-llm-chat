@@ -107,3 +107,39 @@ async def test_compression_waits_for_full_segment(db, monkeypatch):
 
     await utils.maybe_compress(chat, SEGMENT_SIZE=10, KEEP_RAW=4)
     assert await Segment.filter(chat=chat).count() == 0
+
+
+async def test_auto_title_never_clobbers_manual_rename(db, monkeypatch):
+    """The title only applies when it's still the raw truncated query —
+    a user rename or prior title must survive."""
+    import routers.chat as chat_router
+    from models.context import Chat
+
+    calls = []
+
+    async def fake_llm(messages, model=None, think=False):
+        calls.append(messages)
+        return "Generated Title", 5
+
+    monkeypatch.setattr(chat_router, "llm_response", fake_llm)
+    async def fake_default():
+        return "test-model"
+
+    monkeypatch.setattr(chat_router, "default_model_name", fake_default)
+
+    q = "how does photosynthesis work in deep shade plants?"
+    # case 1: default truncated title → gets replaced
+    chat = await Chat.create(title=q[:50], created_by="t", updated_by="t")
+    await chat_router.maybe_generate_title(chat, q, "an answer")
+    await chat.refresh_from_db()
+    assert chat.title == "Generated Title"
+    assert len(calls) == 1
+
+    # case 2: user already renamed → llm not even called
+    chat2 = await Chat.create(
+        title="My custom name", created_by="t", updated_by="t"
+    )
+    await chat_router.maybe_generate_title(chat2, q, "an answer")
+    await chat2.refresh_from_db()
+    assert chat2.title == "My custom name"
+    assert len(calls) == 1

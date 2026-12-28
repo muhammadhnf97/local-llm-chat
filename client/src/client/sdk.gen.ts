@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, CreatePersonaPersonasPostData, CreatePersonaPersonasPostErrors, CreatePersonaPersonasPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, DeletePersonaPersonasPersonaIdDeleteData, DeletePersonaPersonasPersonaIdDeleteErrors, DeletePersonaPersonasPersonaIdDeleteResponses, GetAvatarPersonasPersonaIdAvatarGetData, GetAvatarPersonasPersonaIdAvatarGetErrors, GetAvatarPersonasPersonaIdAvatarGetResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetImageImagesImageIdGetData, GetImageImagesImageIdGetErrors, GetImageImagesImageIdGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetResponses, ListPersonasPersonasGetData, ListPersonasPersonasGetResponses, LookupModelModelsLookupGetData, LookupModelModelsLookupGetErrors, LookupModelModelsLookupGetResponses, OllamaStatusOllamaStatusGetData, OllamaStatusOllamaStatusGetResponses, PullModelModelsPullPostData, PullModelModelsPullPostErrors, PullModelModelsPullPostResponses, ReadRootGetData, ReadRootGetResponses, SearchModelsModelsSearchGetData, SearchModelsModelsSearchGetErrors, SearchModelsModelsSearchGetResponses, SetChatPersonaChatChatUuidPersonaPatchData, SetChatPersonaChatChatUuidPersonaPatchErrors, SetChatPersonaChatChatUuidPersonaPatchResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses, UpdatePersonaPersonasPersonaIdPatchData, UpdatePersonaPersonasPersonaIdPatchErrors, UpdatePersonaPersonasPersonaIdPatchResponses } from './types.gen';
+import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, CreatePersonaPersonasPostData, CreatePersonaPersonasPostErrors, CreatePersonaPersonasPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, DeleteModelModelsNameDeleteData, DeleteModelModelsNameDeleteErrors, DeleteModelModelsNameDeleteResponses, DeletePersonaPersonasPersonaIdDeleteData, DeletePersonaPersonasPersonaIdDeleteErrors, DeletePersonaPersonasPersonaIdDeleteResponses, GetAvatarPersonasPersonaIdAvatarGetData, GetAvatarPersonasPersonaIdAvatarGetErrors, GetAvatarPersonasPersonaIdAvatarGetResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetImageImagesImageIdGetData, GetImageImagesImageIdGetErrors, GetImageImagesImageIdGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetErrors, ListModelsModelsGetResponses, ListPersonasPersonasGetData, ListPersonasPersonasGetResponses, LookupModelModelsLookupGetData, LookupModelModelsLookupGetErrors, LookupModelModelsLookupGetResponses, OllamaStatusOllamaStatusGetData, OllamaStatusOllamaStatusGetResponses, PullModelModelsPullPostData, PullModelModelsPullPostErrors, PullModelModelsPullPostResponses, ReadRootGetData, ReadRootGetResponses, ReadSettingsSettingsGetData, ReadSettingsSettingsGetResponses, SearchModelsModelsSearchGetData, SearchModelsModelsSearchGetErrors, SearchModelsModelsSearchGetResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses, UpdatePersonaPersonasPersonaIdPatchData, UpdatePersonaPersonasPersonaIdPatchErrors, UpdatePersonaPersonasPersonaIdPatchResponses, UpdateSettingsSettingsPatchData, UpdateSettingsSettingsPatchErrors, UpdateSettingsSettingsPatchResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -100,10 +100,12 @@ export const ollamaStatusOllamaStatusGet = <ThrowOnError extends boolean = false
 /**
  * List Models
  *
- * Return stored models. Syncs from Ollama only on first run — model
- * inventory changes rarely, and the manual sync button covers it.
+ * Return stored models having the given capability — `completion`
+ * (chat models, the default) or `image` (image generators). Syncs from
+ * Ollama only on first run — model inventory changes rarely, and the
+ * manual sync button covers it.
  */
-export const listModelsModelsGet = <ThrowOnError extends boolean = false>(options?: Options<ListModelsModelsGetData, ThrowOnError>): RequestResult<ListModelsModelsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListModelsModelsGetResponses, unknown, ThrowOnError>({ url: '/models', ...options });
+export const listModelsModelsGet = <ThrowOnError extends boolean = false>(options?: Options<ListModelsModelsGetData, ThrowOnError>): RequestResult<ListModelsModelsGetResponses, ListModelsModelsGetErrors, ThrowOnError> => (options?.client ?? client).get<ListModelsModelsGetResponses, ListModelsModelsGetErrors, ThrowOnError>({ url: '/models', ...options });
 
 /**
  * Sync Models Endpoint
@@ -111,6 +113,15 @@ export const listModelsModelsGet = <ThrowOnError extends boolean = false>(option
  * Manual Ollama check — pull model list + capabilities into the DB.
  */
 export const syncModelsEndpointModelsSyncPost = <ThrowOnError extends boolean = false>(options?: Options<SyncModelsEndpointModelsSyncPostData, ThrowOnError>): RequestResult<SyncModelsEndpointModelsSyncPostResponses, unknown, ThrowOnError> => (options?.client ?? client).post<SyncModelsEndpointModelsSyncPostResponses, unknown, ThrowOnError>({ url: '/models/sync', ...options });
+
+/**
+ * Delete Model
+ *
+ * Uninstall a model: remove the weights from Ollama and the DB row.
+ * A missing Ollama entry is tolerated — the DB row is still cleaned up.
+ * If the default model is deleted, the first enabled model is promoted.
+ */
+export const deleteModelModelsNameDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteModelModelsNameDeleteData, ThrowOnError>): RequestResult<DeleteModelModelsNameDeleteResponses, DeleteModelModelsNameDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteModelModelsNameDeleteResponses, DeleteModelModelsNameDeleteErrors, ThrowOnError>({ url: '/models/{name}', ...options });
 
 /**
  * Update Model
@@ -195,23 +206,26 @@ export const updatePersonaPersonasPersonaIdPatch = <ThrowOnError extends boolean
 });
 
 /**
- * Set Chat Persona
- *
- * Assign the single persona for a conversation (null = default).
+ * Get Avatar
  */
-export const setChatPersonaChatChatUuidPersonaPatch = <ThrowOnError extends boolean = false>(options: Options<SetChatPersonaChatChatUuidPersonaPatchData, ThrowOnError>): RequestResult<SetChatPersonaChatChatUuidPersonaPatchResponses, SetChatPersonaChatChatUuidPersonaPatchErrors, ThrowOnError> => (options.client ?? client).patch<SetChatPersonaChatChatUuidPersonaPatchResponses, SetChatPersonaChatChatUuidPersonaPatchErrors, ThrowOnError>({
-    url: '/chat/{chat_uuid}/persona',
+export const getAvatarPersonasPersonaIdAvatarGet = <ThrowOnError extends boolean = false>(options: Options<GetAvatarPersonasPersonaIdAvatarGetData, ThrowOnError>): RequestResult<GetAvatarPersonasPersonaIdAvatarGetResponses, GetAvatarPersonasPersonaIdAvatarGetErrors, ThrowOnError> => (options.client ?? client).get<GetAvatarPersonasPersonaIdAvatarGetResponses, GetAvatarPersonasPersonaIdAvatarGetErrors, ThrowOnError>({ url: '/personas/{persona_id}/avatar', ...options });
+
+/**
+ * Read Settings
+ */
+export const readSettingsSettingsGet = <ThrowOnError extends boolean = false>(options?: Options<ReadSettingsSettingsGetData, ThrowOnError>): RequestResult<ReadSettingsSettingsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ReadSettingsSettingsGetResponses, unknown, ThrowOnError>({ url: '/settings', ...options });
+
+/**
+ * Update Settings
+ */
+export const updateSettingsSettingsPatch = <ThrowOnError extends boolean = false>(options: Options<UpdateSettingsSettingsPatchData, ThrowOnError>): RequestResult<UpdateSettingsSettingsPatchResponses, UpdateSettingsSettingsPatchErrors, ThrowOnError> => (options.client ?? client).patch<UpdateSettingsSettingsPatchResponses, UpdateSettingsSettingsPatchErrors, ThrowOnError>({
+    url: '/settings',
     ...options,
     headers: {
         'Content-Type': 'application/json',
         ...options.headers
     }
 });
-
-/**
- * Get Avatar
- */
-export const getAvatarPersonasPersonaIdAvatarGet = <ThrowOnError extends boolean = false>(options: Options<GetAvatarPersonasPersonaIdAvatarGetData, ThrowOnError>): RequestResult<GetAvatarPersonasPersonaIdAvatarGetResponses, GetAvatarPersonasPersonaIdAvatarGetErrors, ThrowOnError> => (options.client ?? client).get<GetAvatarPersonasPersonaIdAvatarGetResponses, GetAvatarPersonasPersonaIdAvatarGetErrors, ThrowOnError>({ url: '/personas/{persona_id}/avatar', ...options });
 
 /**
  * Read Root

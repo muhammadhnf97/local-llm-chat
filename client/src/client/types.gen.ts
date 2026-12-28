@@ -84,16 +84,6 @@ export type ChatPersonaInfo = {
 };
 
 /**
- * ChatPersonaSet
- */
-export type ChatPersonaSet = {
-    /**
-     * Persona Id
-     */
-    persona_id?: number | null;
-};
-
-/**
  * ChatRequest
  */
 export type ChatRequest = {
@@ -271,6 +261,14 @@ export type ModelLookup = {
      * Fit
      */
     fit?: string | null;
+    /**
+     * Origin
+     */
+    origin?: string;
+    /**
+     * Description
+     */
+    description?: string | null;
 };
 
 /**
@@ -370,10 +368,6 @@ export type PersonaOut = {
      */
     model: string | null;
     /**
-     * Effective Model
-     */
-    effective_model?: string | null;
-    /**
      * Is Builtin
      */
     is_builtin: boolean;
@@ -441,6 +435,26 @@ export type SegmentInfo = {
      * Created At
      */
     created_at: string;
+};
+
+/**
+ * SettingsOut
+ */
+export type SettingsOut = {
+    /**
+     * Auto Title
+     */
+    auto_title: boolean;
+};
+
+/**
+ * SettingsUpdate
+ */
+export type SettingsUpdate = {
+    /**
+     * Auto Title
+     */
+    auto_title?: boolean | null;
 };
 
 /**
@@ -683,9 +697,23 @@ export type OllamaStatusOllamaStatusGetResponse = OllamaStatusOllamaStatusGetRes
 export type ListModelsModelsGetData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Cap
+         */
+        cap?: string;
+    };
     url: '/models';
 };
+
+export type ListModelsModelsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListModelsModelsGetError = ListModelsModelsGetErrors[keyof ListModelsModelsGetErrors];
 
 export type ListModelsModelsGetResponses = {
     /**
@@ -715,6 +743,36 @@ export type SyncModelsEndpointModelsSyncPostResponses = {
 };
 
 export type SyncModelsEndpointModelsSyncPostResponse = SyncModelsEndpointModelsSyncPostResponses[keyof SyncModelsEndpointModelsSyncPostResponses];
+
+export type DeleteModelModelsNameDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Name
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/models/{name}';
+};
+
+export type DeleteModelModelsNameDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteModelModelsNameDeleteError = DeleteModelModelsNameDeleteErrors[keyof DeleteModelModelsNameDeleteErrors];
+
+export type DeleteModelModelsNameDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteModelModelsNameDeleteResponse = DeleteModelModelsNameDeleteResponses[keyof DeleteModelModelsNameDeleteResponses];
 
 export type UpdateModelModelsNamePatchData = {
     body: ModelUpdate;
@@ -936,38 +994,6 @@ export type UpdatePersonaPersonasPersonaIdPatchResponses = {
 
 export type UpdatePersonaPersonasPersonaIdPatchResponse = UpdatePersonaPersonasPersonaIdPatchResponses[keyof UpdatePersonaPersonasPersonaIdPatchResponses];
 
-export type SetChatPersonaChatChatUuidPersonaPatchData = {
-    body: ChatPersonaSet;
-    path: {
-        /**
-         * Chat Uuid
-         */
-        chat_uuid: string;
-    };
-    query?: never;
-    url: '/chat/{chat_uuid}/persona';
-};
-
-export type SetChatPersonaChatChatUuidPersonaPatchErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type SetChatPersonaChatChatUuidPersonaPatchError = SetChatPersonaChatChatUuidPersonaPatchErrors[keyof SetChatPersonaChatChatUuidPersonaPatchErrors];
-
-export type SetChatPersonaChatChatUuidPersonaPatchResponses = {
-    /**
-     * Response Set Chat Persona Chat  Chat Uuid  Persona Patch
-     *
-     * Successful Response
-     */
-    200: ChatPersonaInfo | null;
-};
-
-export type SetChatPersonaChatChatUuidPersonaPatchResponse = SetChatPersonaChatChatUuidPersonaPatchResponses[keyof SetChatPersonaChatChatUuidPersonaPatchResponses];
-
 export type GetAvatarPersonasPersonaIdAvatarGetData = {
     body?: never;
     path: {
@@ -995,6 +1021,47 @@ export type GetAvatarPersonasPersonaIdAvatarGetResponses = {
      */
     200: unknown;
 };
+
+export type ReadSettingsSettingsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/settings';
+};
+
+export type ReadSettingsSettingsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: SettingsOut;
+};
+
+export type ReadSettingsSettingsGetResponse = ReadSettingsSettingsGetResponses[keyof ReadSettingsSettingsGetResponses];
+
+export type UpdateSettingsSettingsPatchData = {
+    body: SettingsUpdate;
+    path?: never;
+    query?: never;
+    url: '/settings';
+};
+
+export type UpdateSettingsSettingsPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateSettingsSettingsPatchError = UpdateSettingsSettingsPatchErrors[keyof UpdateSettingsSettingsPatchErrors];
+
+export type UpdateSettingsSettingsPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: SettingsOut;
+};
+
+export type UpdateSettingsSettingsPatchResponse = UpdateSettingsSettingsPatchResponses[keyof UpdateSettingsSettingsPatchResponses];
 
 export type ReadRootGetData = {
     body?: never;

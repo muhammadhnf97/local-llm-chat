@@ -38,6 +38,16 @@ export default function Sidebar({
     load()
   }, [location.key])
 
+  useEffect(() => {
+    async function reload() {
+      const { data } = await listChatsChatsGet()
+      if (data) setChats(data)
+    }
+    window.addEventListener('piclabel:chats-changed', reload)
+    return () =>
+      window.removeEventListener('piclabel:chats-changed', reload)
+  }, [])
+
   async function saveRename(chatId: string) {
     const title = editTitle.trim()
     setEditingId(null)

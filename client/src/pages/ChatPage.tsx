@@ -280,6 +280,12 @@ export default function ChatPage({
 
       if (newChatId && !uuid) {
         navigate(`/chat/${newChatId}`, { replace: true })
+        // auto-title generates server-side in the background — refresh the
+        // sidebar after it has had time to land
+        setTimeout(
+          () => window.dispatchEvent(new Event('piclabel:chats-changed')),
+          5000
+        )
       } else {
         refreshMeta()
       }

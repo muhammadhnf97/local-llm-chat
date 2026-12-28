@@ -27,6 +27,7 @@ from core.utils import (
     persona_names_for,
 )
 from models.context import Chat, Context
+from models.setting import get_setting
 from models.image import Image
 from models.llm import LLMModel
 from models.persona import Persona
@@ -68,6 +69,7 @@ IMAGE_REF_RE = re.compile(
     re.IGNORECASE,
 )
 IMAGE_REINJECT_LIMIT = 4     # max recent exchanges whose images get re-sent
+
 
 # (chat_id, summary_text) -> embedding; texts are immutable so keys never stale
 _summary_vec_cache: dict[tuple[int, str], list[float]] = {}
@@ -299,6 +301,37 @@ async def build_messages(
     return messages, debug
 
 
+async def maybe_generate_title(chat: Chat, query: str, answer: str) -> None:
+    """One-shot LLM title after the first exchange — runs in the background,
+    costs a few seconds of compute once per chat, never touches the
+    conversation context. Only applies when the title is still the raw
+    truncated query, so manual renames are never clobbered."""
+    if chat.title != query[:50]:
+        return  # already renamed or re-titled
+    snippet = f"{query[:400]}\n---\n{answer[:400]}"
+    try:
+        title, _ = await llm_response(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "Write a short conversation title — 3 to 6 words, "
+                        "plain text, no quotes, no trailing punctuation. "
+                        "Capture the topic, not the greeting."
+                    ),
+                },
+                {"role": "user", "content": snippet},
+            ],
+            model=await default_model_name(),
+        )
+        title = title.strip().strip('"\'*').strip()[:60]
+        if title:
+            chat.title = title
+            await chat.save()
+    except Exception:
+        pass  # cosmetic feature — never fail a chat over a title
+
+
 async def save_exchange(
     chat: Chat,
     query: str,
@@ -373,9 +406,12 @@ async def chat(body: ChatRequest, background_tasks: BackgroundTasks):
     )
 
     answer, used = await llm_response(messages, model=model, think=body.think)
+    first = not await Context.exists(chat=chat)
     await save_exchange(
         chat, body.query, answer, used, image_parts, persona=persona
     )
+    if first and (await get_setting("auto_title")) == "true":
+        background_tasks.add_task(maybe_generate_title, chat, body.query, answer)
     background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
 
     return {
@@ -419,9 +455,14 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
                 completion_tokens = ev["completion_tokens"]
 
         answer = "".join(parts)
+        first = not await Context.exists(chat=chat)
         await save_exchange(
             chat, body.query, answer, usage, image_parts, persona=persona
         )
+        if first and (await get_setting("auto_title")) == "true":
+            background_tasks.add_task(
+                maybe_generate_title, chat, body.query, answer
+            )
         background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
         if body.debug:
             yield f"data: {json.dumps({'debug_usage': {'prompt': prompt_tokens, 'completion': completion_tokens, 'total': usage}})}\n\n"

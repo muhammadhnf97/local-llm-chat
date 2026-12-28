@@ -3,6 +3,7 @@ from models.image import Image
 from models.llm import LLMModel
 from models.persona import Persona
 from models.segment import Segment
+from models.setting import Setting
 
 __all__ = [
     "Chat",
@@ -11,4 +12,5 @@ __all__ = [
     "LLMModel",
     "Persona",
     "Segment",
+    "Setting",
 ]
