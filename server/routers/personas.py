@@ -1,15 +1,11 @@
-import uuid
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
 
 from core.images import UPLOAD_DIR, decode_image, delete_upload, save_named_upload
 from models.context import Chat, Context
-from models.llm import default_model
 from models.persona import Persona
 from schema.persona import (
-    ChatPersonaInfo,
     PersonaCreate,
     PersonaOut,
     PersonaUpdate,
@@ -59,14 +55,12 @@ def avatar_url(p: Persona) -> str | None:
 
 
 async def _out(p: Persona) -> PersonaOut:
-    fallback = await default_model()
     return PersonaOut(
         id=p.id,
         name=p.name,
         prompt=p.prompt,
         description=p.description,
         model=p.model,
-        effective_model=p.model or (fallback.name if fallback else None),
         is_builtin=p.is_builtin,
         avatar_url=avatar_url(p),
     )
@@ -153,39 +147,6 @@ async def delete_persona(persona_id: int):
     await Context.filter(persona_id=p.id).update(persona_id=None)
     await p.delete()
     return {"id": persona_id, "deleted": True}
-
-
-class ChatPersonaSet(BaseModel):
-    persona_id: int | None = None
-
-
-@router.patch("/chat/{chat_uuid}/persona", response_model=ChatPersonaInfo | None)
-async def set_chat_persona(chat_uuid: uuid.UUID, body: ChatPersonaSet):
-    """Assign the single persona for a conversation (null = default)."""
-    chat = await Chat.get_or_none(uuid=chat_uuid)
-    if not chat:
-        raise HTTPException(404, "chat not found")
-    if await Context.exists(chat=chat):
-        raise HTTPException(
-            400, "persona is locked once the conversation has messages"
-        )
-    if body.persona_id is None:
-        chat.persona = None
-    else:
-        p = await Persona.get_or_none(id=body.persona_id)
-        if not p:
-            raise HTTPException(404, "persona not found")
-        chat.persona = p
-    await chat.save()
-    if not chat.persona:
-        return None
-    return ChatPersonaInfo(
-        id=chat.persona.id,
-        name=chat.persona.name,
-        is_builtin=chat.persona.is_builtin,
-        avatar_url=avatar_url(chat.persona),
-        model=chat.persona.model,
-    )
 
 
 _AVATAR_MIME = {

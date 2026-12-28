@@ -7,7 +7,6 @@ class PersonaOut(BaseModel):
     prompt: str
     description: str | None
     model: str | None
-    effective_model: str | None = None  # model override or global default
     is_builtin: bool
     avatar_url: str | None = None
 
