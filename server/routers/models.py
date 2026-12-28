@@ -93,18 +93,18 @@ async def ollama_status():
 
 
 @router.get("/models", response_model=list[ModelInfo])
-async def list_models():
-    """Return stored models. Syncs from Ollama only on first run — model
-    inventory changes rarely, and the manual sync button covers it."""
+async def list_models(cap: str = "completion"):
+    """Return stored models having the given capability — `completion`
+    (chat models, the default) or `image` (image generators). Syncs from
+    Ollama only on first run — model inventory changes rarely, and the
+    manual sync button covers it."""
     if not await LLMModel.exists():
         try:
             await sync_models()
         except httpx.HTTPError:
             pass  # Ollama down — empty list until a manual sync
     models = await LLMModel.all().order_by("name")
-    return [
-        to_info(m) for m in models if "completion" in (m.capabilities or [])
-    ]
+    return [to_info(m) for m in models if cap in (m.capabilities or [])]
 
 
 @router.post("/models/sync", response_model=list[ModelInfo])
@@ -118,6 +118,33 @@ async def sync_models_endpoint():
     return [
         to_info(m) for m in models if "completion" in (m.capabilities or [])
     ]
+
+
+@router.delete("/models/{name:path}", status_code=204)
+async def delete_model(name: str):
+    """Uninstall a model: remove the weights from Ollama and the DB row.
+    A missing Ollama entry is tolerated — the DB row is still cleaned up.
+    If the default model is deleted, the first enabled model is promoted."""
+    try:
+        async with httpx.AsyncClient(base_url=OLLAMA_URL, timeout=30) as client:
+            r = await client.request(
+                "DELETE", "/api/delete", json={"model": name}
+            )
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"cannot reach Ollama: {e}")
+    if r.status_code not in (200, 404):
+        raise HTTPException(502, f"ollama delete failed: {r.text[:200]}")
+
+    model = await LLMModel.get_or_none(name=name)
+    if not model:
+        return
+    was_default = model.is_default
+    await model.delete()
+    if was_default:
+        nxt = await LLMModel.filter(enabled=True).first()
+        if nxt:
+            nxt.is_default = True
+            await nxt.save()
 
 
 @router.patch("/models/{name:path}", response_model=ModelInfo)
@@ -138,6 +165,25 @@ async def update_model(name: str, body: ModelUpdate):
 
 
 REGISTRY = "https://registry.ollama.ai"
+
+
+def repo_path(name: str) -> str:
+    """Registry repo path for a model name. Bare names live under the
+    official `library/` namespace; community models carry their own
+    (`x/flux2-klein` → `x/flux2-klein`)."""
+    return name if "/" in name else f"library/{name}"
+
+
+def model_origin(name: str) -> str:
+    """Three-tier publisher taxonomy, encoded in the name itself:
+    bare = official library, x/ = ollama's experimental sandbox,
+    anything else = community user uploads."""
+    if "/" not in name:
+        return "official"
+    if name.startswith("x/"):
+        return "experimental"
+    return "community"
+
 
 
 
@@ -175,6 +221,7 @@ async def search_models(q: str, limit: int = 10):
     site's markup ever changes, this degrades to zero results (the exact
     `lookup` path is unaffected)."""
     import asyncio as aio
+    import html as htmlmod
     import re as re_mod
 
     query = q.strip().lower()
@@ -189,17 +236,34 @@ async def search_models(q: str, limit: int = 10):
             )
     except httpx.HTTPError:
         raise HTTPException(502, "cannot reach ollama.com")
-    names = list(
-        dict.fromkeys(re_mod.findall(r'href="/library/([a-z0-9._-]+)"', r.text))
-    )[:limit]
-    if not names:
+    # each result anchor opens a card chunk ending at the next </a>;
+    # the chunk carries the publisher path plus the one-line description
+    chunks = re_mod.findall(
+        r'href="/([a-z0-9._-]+(?:/[a-z0-9._-]+)?)" class="group grid(.*?)</a>',
+        r.text,
+        re_mod.S,
+    )
+    entries = []
+    for path, chunk in chunks:
+        name = path[len("library/"):] if path.startswith("library/") else path
+        dm = re_mod.search(
+            r'<p class="mt-1 line-clamp-2[^"]*">(.*?)</p>', chunk, re_mod.S
+        )
+        desc = (
+            htmlmod.unescape(re_mod.sub(r"\s+", " ", dm.group(1)).strip())
+            if dm
+            else None
+        )
+        entries.append((name, desc))
+    entries = list(dict.fromkeys(entries))[:limit]
+    if not entries:
         return []
 
     async def size_of(name: str) -> int:
         try:
             async with httpx.AsyncClient(timeout=6) as client:
                 mr = await client.get(
-                    f"{REGISTRY}/v2/library/{name}/manifests/latest",
+                    f"{REGISTRY}/v2/{repo_path(name)}/manifests/latest",
                     headers={
                         "Accept": "application/vnd.docker.distribution.manifest.v2+json"
                     },
@@ -213,13 +277,24 @@ async def search_models(q: str, limit: int = 10):
         except Exception:
             return 0
 
+    names = [n for n, _ in entries]
+    descs = dict(entries)
     sizes = await aio.gather(*(size_of(n) for n in names))
-    return [
+    results = [
         ModelLookup(
-            query=q, exists=True, name=n, size_bytes=s, fit=fit_verdict(s)
+            query=q,
+            exists=True,
+            name=n,
+            size_bytes=s,
+            fit=fit_verdict(s),
+            origin=model_origin(n),
+            description=descs.get(n),
         )
         for n, s in zip(names, sizes)
     ]
+    fit_order = {"comfortable": 0, "tight": 1, "wont_fit": 2}
+    results.sort(key=lambda r: fit_order.get(r.fit, 3))
+    return results
 
 
 @router.get("/models/lookup", response_model=ModelLookup)
@@ -236,7 +311,7 @@ async def lookup_model(q: str):
     try:
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(
-                f"{REGISTRY}/v2/library/{base}/manifests/{tag}",
+                f"{REGISTRY}/v2/{repo_path(base)}/manifests/{tag}",
                 headers={
                     "Accept": "application/vnd.docker.distribution.manifest.v2+json"
                 },
@@ -258,6 +333,7 @@ async def lookup_model(q: str):
         name=f"{base}:{tag}",
         size_bytes=size,
         fit=fit_verdict(size),
+        origin=model_origin(base),
     )
 
 
@@ -288,6 +364,7 @@ async def pull_model(body: ModelPull):
                             continue
                         out = {
                             "status": chunk.get("status"),
+                            "digest": chunk.get("digest"),
                             "total": chunk.get("total"),
                             "completed": chunk.get("completed"),
                         }

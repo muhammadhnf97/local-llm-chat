@@ -26,7 +26,10 @@ class ModelLookup(BaseModel):
     name: str | None = None
     size_bytes: int = 0
     fit: str | None = None  # comfortable | tight | wont_fit | None if size unknown
+    origin: str = "official"  # official | experimental | community
+    description: str | None = None  # one-liner from search results, when available
 
 
 class ModelPull(BaseModel):
     name: str
+
