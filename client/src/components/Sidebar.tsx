@@ -224,11 +224,13 @@ export default function Sidebar({
           document.body
         )}
 
-      {settingsOpen &&
-        createPortal(
-          <SettingsModal open onClose={() => setSettingsOpen(false)} />,
-          document.body
-        )}
+      {createPortal(
+        <SettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+        />,
+        document.body
+      )}
     </aside>
   )
 }
