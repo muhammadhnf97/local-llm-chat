@@ -15,6 +15,7 @@ import type {
   OllamaStatus,
 } from '../client'
 import { CAPS_LABELS, visibleCaps } from '../lib/modelCaps'
+import { aggregatePct, useModelPulls } from '../lib/useModelPulls'
 import {
   Download,
   Loader2,
@@ -23,12 +24,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-
-type PullState = {
-  layers: Record<string, { completed: number; total: number }>
-  status: string
-  error?: string
-}
 
 const ORIGIN_STYLES: Record<
   string,
@@ -66,24 +61,6 @@ function humanSize(bytes: number): string {
   return `${Math.round(bytes / 1e6)} MB`
 }
 
-function aggregatePct(layers: PullState['layers']): {
-  pct: number
-  done: number
-  total: number
-} {
-  let done = 0
-  let total = 0
-  for (const l of Object.values(layers)) {
-    done += l.completed
-    total += l.total
-  }
-  return {
-    pct: total ? Math.min(99, Math.round((done / total) * 100)) : 0,
-    done,
-    total,
-  }
-}
-
 export default function ModelsTab({
   models,
   setModels,
@@ -97,8 +74,10 @@ export default function ModelsTab({
 }) {
   const [syncing, setSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
-  const [pulls, setPulls] = useState<Record<string, PullState>>({})
-  const pullCtrls = useRef<Record<string, AbortController>>({})
+  const { pulls, startPull, cancelPull } = useModelPulls(async () => {
+    const { data } = await listModelsModelsGet()
+    if (data) setModels(data)
+  })
   const [query, setQuery] = useState('')
   const showInstallCol =
     query.trim().length >= 2 || Object.keys(pulls).length > 0
@@ -171,93 +150,6 @@ export default function ModelsTab({
     setSyncing(false)
   }
 
-  function cancelPull(name: string) {
-    pullCtrls.current[name]?.abort()
-  }
-
-  async function pullModel(name: string, sizeLabel: string) {
-    if (pulls[name]) return
-    const ok = confirm(
-      `Download ${name} (${sizeLabel})?\n\n` +
-        'This uses bandwidth and disk space, and may slow down ' +
-        'responses while downloading.'
-    )
-    if (!ok) return
-    const ctrl = new AbortController()
-    pullCtrls.current[name] = ctrl
-    setPulls((p) => ({
-      ...p,
-      [name]: { layers: {}, status: 'starting…' },
-    }))
-    try {
-      const res = await fetch('/api/models/pull', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-        signal: ctrl.signal,
-      })
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const events = buffer.split('\n\n')
-        buffer = events.pop() ?? ''
-        for (const event of events) {
-          if (!event.startsWith('data:')) continue
-          const data = JSON.parse(event.slice(5))
-          if (data.error) {
-            setPulls((p) => ({
-              ...p,
-              [name]: { ...p[name], status: 'failed', error: data.error },
-            }))
-            continue
-          }
-          setPulls((p) => {
-            const cur = p[name]
-            if (!cur) return p
-            const layers = { ...cur.layers }
-            if (data.digest) {
-              const prev = layers[data.digest] ?? {
-                completed: 0,
-                total: 0,
-              }
-              layers[data.digest] = {
-                completed: Math.max(
-                  prev.completed,
-                  data.completed ?? prev.completed
-                ),
-                total: data.total ?? prev.total,
-              }
-            }
-            return {
-              ...p,
-              [name]: { ...cur, layers, status: data.status ?? cur.status },
-            }
-          })
-        }
-      }
-    } catch {
-      if (!ctrl.signal.aborted) {
-        setPulls((p) => ({
-          ...p,
-          [name]: { ...p[name], status: 'failed', error: 'network error' },
-        }))
-      }
-    }
-    delete pullCtrls.current[name]
-    // whether done, failed, or cancelled, refresh installed state
-    const { data } = await listModelsModelsGet()
-    if (data) setModels(data)
-    setPulls((p) => {
-      const copy = { ...p }
-      delete copy[name]
-      return copy
-    })
-  }
 
   function pullFooter(name: string) {
     const pull = pulls[name]
@@ -289,7 +181,7 @@ export default function ModelsTab({
     if (!pull) {
       return (
         <button
-          onClick={() => pullModel(name, humanSize(sizeBytes))}
+          onClick={() => startPull(name, humanSize(sizeBytes))}
           className="flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] text-zinc-600 hover:bg-zinc-50"
         >
           <Download size={11} /> install

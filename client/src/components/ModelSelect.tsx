@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useClickOutside } from '../lib/useClickOutside'
 import { Check, ChevronDown } from 'lucide-react'
 import type { ModelInfo } from '../client'
 import { CAPS_LABELS, visibleCaps } from '../lib/modelCaps'
@@ -20,16 +21,7 @@ export default function ModelSelect({
   const ref = useRef<HTMLDivElement>(null)
   const selected = models.find((m) => m.name === value)
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [open])
+  useClickOutside(ref, open, () => setOpen(false))
 
   if (models.length === 0) return null
 

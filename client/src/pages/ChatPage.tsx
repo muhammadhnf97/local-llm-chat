@@ -5,20 +5,18 @@ import type { ChatDetail, Message, ModelInfo } from '../client'
 import {
   Bug,
   ChevronLeft,
-  ImagePlus,
   PanelLeft,
-  Square,
   Wrench,
   X,
 } from 'lucide-react'
 import CastMenu from '../components/CastMenu'
+import Composer from '../components/Composer'
 import ChatMessage from '../components/ChatMessage'
 import type { DebugInfo } from '../components/DebugPanel'
-import ModelSelect from '../components/ModelSelect'
-import PersonaSelect from '../components/PersonaSelect'
 import UtilitiesPanel from '../components/UtilitiesPanel'
 import { fileToDataUrl } from '../lib/images'
 import { formatTokens, timeAgo } from '../lib/format'
+import { readSSE } from '../lib/sse'
 
 export default function ChatPage({
   onOpenSidebar,
@@ -223,56 +221,41 @@ export default function ChatPage({
       }
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
 
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
       let newChatId: string | null = null
       let streamDone = false
 
-      while (!streamDone) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-
-        const events = buffer.split('\n\n')
-        buffer = events.pop() ?? ''
-
-        for (const event of events) {
-          if (!event.startsWith('data:')) continue
-          const data = JSON.parse(event.slice(5))
-          if (data.debug) {
-            setDebugInfo({ index: userIndex, ...data.debug })
-          } else if (data.debug_usage) {
-            setDebugInfo((d) => (d ? { ...d, usage: data.debug_usage } : d))
-          } else if (data.thinking) {
-            setThinking((t) => t + data.thinking)
-          } else if (data.token) {
-            setMessages((m) => {
-              const copy = [...m]
-              copy[copy.length - 1] = {
-                ...copy[copy.length - 1],
-                content: copy[copy.length - 1].content + data.token,
-              }
-              return copy
-            })
-          } else if (data.chat_id) {
-            newChatId = data.chat_id
-          }
-          if (data.persona) {
-            setMessages((m) => {
-              const copy = [...m]
-              copy[copy.length - 1] = {
-                ...copy[copy.length - 1],
-                persona_name: data.persona,
-                persona_avatar_url: data.persona_avatar ?? null,
-              }
-              return copy
-            })
-          }
-          if (data.done) streamDone = true
+      await readSSE(res.body, (data) => {
+        if (data.debug) {
+          setDebugInfo({ index: userIndex, ...data.debug })
+        } else if (data.debug_usage) {
+          setDebugInfo((d) => (d ? { ...d, usage: data.debug_usage } : d))
+        } else if (data.thinking) {
+          setThinking((t) => t + data.thinking)
+        } else if (data.token) {
+          setMessages((m) => {
+            const copy = [...m]
+            copy[copy.length - 1] = {
+              ...copy[copy.length - 1],
+              content: copy[copy.length - 1].content + data.token,
+            }
+            return copy
+          })
+        } else if (data.chat_id) {
+          newChatId = data.chat_id
         }
-      }
-      await reader.cancel().catch(() => {})
+        if (data.persona) {
+          setMessages((m) => {
+            const copy = [...m]
+            copy[copy.length - 1] = {
+              ...copy[copy.length - 1],
+              persona_name: data.persona,
+              persona_avatar_url: data.persona_avatar ?? null,
+            }
+            return copy
+          })
+        }
+        if (data.done) streamDone = true
+      })
 
       if (!streamDone) {
         throw new Error('stream ended without a done event')
@@ -321,9 +304,7 @@ export default function ChatPage({
             >
               <PanelLeft size={18} />
             </button>
-            {uuid && chat && (
-              chat.persona && <CastMenu persona={chat.persona} />
-            )}
+            {uuid && chat?.persona && <CastMenu persona={chat.persona} />}
             <h2 className="truncate text-sm font-medium text-teal-deep">
               {chat?.title || (uuid ? '…' : 'New chat')}
             </h2>
@@ -492,99 +473,31 @@ export default function ChatPage({
               </div>
             </div>
 
-            <div className="px-4 pb-4">
-              <div className="mx-auto max-w-3xl rounded-2xl bg-white p-2 shadow-sm">
-                {pendingImages.length > 0 && (
-                  <div className="flex flex-wrap gap-2 px-1 pt-1 pb-1.5">
-                    {pendingImages.map((img, i) => (
-                      <div key={i} className="relative">
-                        <img
-                          src={img.preview}
-                          alt={img.name}
-                          className="h-14 w-14 rounded-lg object-cover ring-1 ring-zinc-200"
-                        />
-                        <button
-                          onClick={() =>
-                            setPendingImages((p) =>
-                              p.filter((_, j) => j !== i)
-                            )
-                          }
-                          className="absolute -right-1.5 -top-1.5 rounded-full bg-zinc-800 p-0.5 text-white hover:bg-zinc-600"
-                        >
-                          <X size={10} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    addImageFiles(e.target.files ?? [])
-                    e.target.value = ''
-                  }}
-                />
-                <div className="flex flex-wrap items-end gap-2">
-                  {(!uuid || chat) && (
-                    <PersonaSelect
-                      chatUuid={uuid}
-                      value={
-                        uuid
-                          ? (chat?.persona?.id ?? null)
-                          : pendingPersonaId
-                      }
-                      onChange={setPendingPersonaId}
-                      chatModel={selectedModel}
-                    />
-                  )}
-                  <ModelSelect
-                    models={models}
-                    value={selectedModel}
-                    onChange={setSelectedModel}
-                    think={thinkEnabled}
-                    onThinkChange={setThinkEnabled}
-                  />
-                  {visionSupported && models.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="order-3 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 md:order-4"
-                      title="Attach image"
-                    >
-                      <ImagePlus size={16} />
-                    </button>
-                  )}
-                  <textarea
-                    ref={textareaRef}
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault()
-                        send()
-                      }
-                    }}
-                    placeholder="What's on your mind?"
-                    rows={1}
-                    className="no-scrollbar order-4 min-w-0 flex-1 basis-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm outline-none placeholder:text-teal-deep/40 focus:border-teal-soft md:order-3 md:basis-0"
-                  />
-                  {sending && (
-                    <button
-                      type="button"
-                      onClick={stop}
-                      className="order-5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-500 hover:bg-rose-100"
-                      title="Stop generating — nothing will be saved"
-                    >
-                      <Square size={14} fill="currentColor" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
+            <Composer
+              input={input}
+              onInputChange={setInput}
+              onSend={send}
+              sending={sending}
+              onStop={stop}
+              textareaRef={textareaRef}
+              fileInputRef={fileInputRef}
+              pendingImages={pendingImages}
+              onRemoveImage={(i) =>
+                setPendingImages((p) => p.filter((_, j) => j !== i))
+              }
+              onAddImages={addImageFiles}
+              chatUuid={uuid}
+              personaReady={!!chat}
+              lockedPersonaId={chat?.persona?.id ?? null}
+              pendingPersonaId={pendingPersonaId}
+              onPersonaChange={setPendingPersonaId}
+              selectedModel={selectedModel}
+              models={models}
+              onModelChange={setSelectedModel}
+              think={thinkEnabled}
+              onThinkChange={setThinkEnabled}
+              visionSupported={visionSupported}
+            />
           </div>
         </div>
       </div>

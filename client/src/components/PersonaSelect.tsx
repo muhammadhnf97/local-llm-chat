@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useClickOutside } from '../lib/useClickOutside'
 import { Check, ChevronDown } from 'lucide-react'
 import { listPersonasPersonasGet } from '../client'
 import type { PersonaOut } from '../client'
@@ -31,16 +32,7 @@ export default function PersonaSelect({
     })
   }, [])
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [open])
+  useClickOutside(ref, open, () => setOpen(false))
 
   const usedModel = (p: PersonaOut) => p.model || chatModel
   const current = personas.find((p) => p.id === value)
