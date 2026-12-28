@@ -8,7 +8,7 @@ from tortoise import Tortoise
 from models.context import Chat, Context
 from models.persona import Persona
 from routers.chat import route_persona
-from routers.personas import default_persona
+from core.personas import default_persona
 
 PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
@@ -31,7 +31,7 @@ async def make_persona(name: str) -> Persona:
 async def test_default_persona_seeds_builtin(db):
     p = await default_persona()
     assert p.is_builtin
-    from routers.personas import ASSISTANT_1
+    from core.personas import ASSISTANT_1
 
     assert p.name == ASSISTANT_1["name"]
 
@@ -129,7 +129,7 @@ async def test_apply_avatar_accepts_valid(db, tmp_path, monkeypatch):
 
 
 async def test_persona_prompt_has_name_anchor(db):
-    from routers.personas import persona_prompt
+    from core.personas import persona_prompt
 
     p = await make_persona("Perlica")
     assert persona_prompt(p) == "You are Perlica. p"
@@ -159,3 +159,10 @@ async def test_forced_persona_ignored_once_chat_has_messages(db):
     assert chosen.id == builtin.id
     await chat.refresh_from_db()
     assert chat.persona_id != other.id
+
+
+async def test_list_personas_endpoint_returns_builtin(db):
+    from routers.personas import list_personas
+
+    result = await list_personas()
+    assert any(p.is_builtin for p in result)

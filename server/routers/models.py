@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from core.llm import MODEL as FALLBACK_MODEL
 from models.llm import LLMModel, default_model
+from core.registry import lookup_registry, search_registry
 from schema.llm import ModelInfo, ModelLookup, ModelPull, ModelUpdate, OllamaStatus
 
 router = APIRouter(tags=["models"])
@@ -164,176 +165,53 @@ async def update_model(name: str, body: ModelUpdate):
 
 
 
-REGISTRY = "https://registry.ollama.ai"
-
-
-def repo_path(name: str) -> str:
-    """Registry repo path for a model name. Bare names live under the
-    official `library/` namespace; community models carry their own
-    (`x/flux2-klein` → `x/flux2-klein`)."""
-    return name if "/" in name else f"library/{name}"
-
-
-def model_origin(name: str) -> str:
-    """Three-tier publisher taxonomy, encoded in the name itself:
-    bare = official library, x/ = ollama's experimental sandbox,
-    anything else = community user uploads."""
-    if "/" not in name:
-        return "official"
-    if name.startswith("x/"):
-        return "experimental"
-    return "community"
-
-
-
-
-def total_ram() -> int:
-    """Physical memory in bytes. POSIX sysconf covers macOS and Linux."""
-    try:
-        import os
-
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (ValueError, OSError, AttributeError):
-        return 0
-
-
-def fit_verdict(size_bytes: int) -> str | None:
-    """Would this model run well here? Cost is file size ×1.25 — weights
-    plus KV cache plus compute overhead. Apple Silicon shares RAM with the
-    GPU and macOS caps GPU memory well below total, so the thresholds are
-    conservative. Unknown size → no verdict."""
-    ram = total_ram()
-    if not ram or not size_bytes:
-        return None
-    cost = size_bytes * 1.25
-    if cost < ram * 0.5:
-        return "comfortable"
-    if cost < ram * 0.75:
-        return "tight"
-    return "wont_fit"
-
-
 @router.get("/models/search", response_model=list[ModelLookup])
 async def search_models(q: str, limit: int = 10):
     """Substring search over the ollama registry. There is no official
-    search API — this parses the server-rendered HTML of ollama.com/search,
-    then resolves real sizes in parallel from the manifest API. If the
-    site's markup ever changes, this degrades to zero results (the exact
-    `lookup` path is unaffected)."""
-    import asyncio as aio
-    import html as htmlmod
-    import re as re_mod
-
+    search API — this parses the server-rendered HTML of ollama.com/search
+    (see core/registry), degrading to zero results if the markup changes."""
     query = q.strip().lower()
     if len(query) < 2:
         return []
     try:
-        async with httpx.AsyncClient(
-            timeout=8, follow_redirects=True
-        ) as client:
-            r = await client.get(
-                "https://ollama.com/search", params={"q": query}
-            )
+        hits = await search_registry(query, limit)
     except httpx.HTTPError:
         raise HTTPException(502, "cannot reach ollama.com")
-    # each result anchor opens a card chunk ending at the next </a>;
-    # the chunk carries the publisher path plus the one-line description
-    chunks = re_mod.findall(
-        r'href="/([a-z0-9._-]+(?:/[a-z0-9._-]+)?)" class="group grid(.*?)</a>',
-        r.text,
-        re_mod.S,
-    )
-    entries = []
-    for path, chunk in chunks:
-        name = path[len("library/"):] if path.startswith("library/") else path
-        dm = re_mod.search(
-            r'<p class="mt-1 line-clamp-2[^"]*">(.*?)</p>', chunk, re_mod.S
-        )
-        desc = (
-            htmlmod.unescape(re_mod.sub(r"\s+", " ", dm.group(1)).strip())
-            if dm
-            else None
-        )
-        entries.append((name, desc))
-    entries = list(dict.fromkeys(entries))[:limit]
-    if not entries:
-        return []
-
-    async def size_of(name: str) -> int:
-        try:
-            async with httpx.AsyncClient(timeout=6) as client:
-                mr = await client.get(
-                    f"{REGISTRY}/v2/{repo_path(name)}/manifests/latest",
-                    headers={
-                        "Accept": "application/vnd.docker.distribution.manifest.v2+json"
-                    },
-                )
-            if mr.status_code != 200:
-                return 0
-            return sum(
-                layer.get("size", 0)
-                for layer in mr.json().get("layers", [])
-            )
-        except Exception:
-            return 0
-
-    names = [n for n, _ in entries]
-    descs = dict(entries)
-    sizes = await aio.gather(*(size_of(n) for n in names))
-    results = [
+    return [
         ModelLookup(
             query=q,
             exists=True,
-            name=n,
-            size_bytes=s,
-            fit=fit_verdict(s),
-            origin=model_origin(n),
-            description=descs.get(n),
+            name=h.name,
+            size_bytes=h.size_bytes,
+            fit=h.fit,
+            origin=h.origin,
+            description=h.description,
         )
-        for n, s in zip(names, sizes)
+        for h in hits
     ]
-    fit_order = {"comfortable": 0, "tight": 1, "wont_fit": 2}
-    results.sort(key=lambda r: fit_order.get(r.fit, 3))
-    return results
 
 
 @router.get("/models/lookup", response_model=ModelLookup)
 async def lookup_model(q: str):
-    """Does this model exist in the Ollama registry? Uses the same
-    docker-registry manifest API that `ollama pull` itself uses —
-    a HEAD-equivalent check without downloading anything. Sizes come
-    from the real layer metadata."""
+    """Does this exact model:tag exist? Uses the same docker-registry
+    manifest API that `ollama pull` itself uses — a HEAD-equivalent
+    check without downloading anything."""
     name = q.strip().lower()
     if not name:
         return ModelLookup(query=q, exists=False)
-    base, _, tag = name.partition(":")
-    tag = tag or "latest"
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            r = await client.get(
-                f"{REGISTRY}/v2/{repo_path(base)}/manifests/{tag}",
-                headers={
-                    "Accept": "application/vnd.docker.distribution.manifest.v2+json"
-                },
-            )
+        hit = await lookup_registry(name)
     except httpx.HTTPError:
         raise HTTPException(502, "cannot reach the ollama registry")
-    if r.status_code != 200:
+    if hit is None:
         return ModelLookup(query=q, exists=False)
-    try:
-        manifest = r.json()
-        size = sum(
-            layer.get("size", 0) for layer in manifest.get("layers", [])
-        )
-    except Exception:
-        size = 0
     return ModelLookup(
         query=q,
         exists=True,
-        name=f"{base}:{tag}",
-        size_bytes=size,
-        fit=fit_verdict(size),
-        origin=model_origin(base),
+        name=hit.name,
+        size_bytes=hit.size_bytes,
+        fit=hit.fit,
+        origin=hit.origin,
     )
 
 

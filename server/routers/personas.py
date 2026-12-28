@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from core.images import UPLOAD_DIR, decode_image, delete_upload, save_named_upload
+from core.personas import avatar_url, ensure_personas
 from models.context import Chat, Context
 from models.persona import Persona
 from schema.persona import (
@@ -12,47 +13,6 @@ from schema.persona import (
 )
 
 router = APIRouter(tags=["personas"])
-
-ASSISTANT_1 = {
-    "name": "Assistant",
-    "prompt": "You are a helpful general-purpose assistant.",
-    "description": (
-        "general assistant — answers anything, the default fallback "
-        "when no other persona fits"
-    ),
-    "model": None,
-    "is_builtin": True,
-}
-
-
-async def default_persona() -> Persona:
-    """The builtin fallback persona (assistant-1), seeding if needed."""
-    await ensure_personas()
-    p = await Persona.get_or_none(is_builtin=True)
-    if not p:
-        p = await Persona.all().order_by("id").first()
-    return p
-
-
-async def ensure_personas():
-    """Seed builtin personas on first use."""
-    if await Persona.exists():
-        return
-    await Persona.create(
-        **ASSISTANT_1, created_by="system", updated_by="system"
-    )
-
-
-def persona_prompt(p: Persona) -> str:
-    """System prompt with identity anchor — the model must know its own
-    name or it can't tell itself apart from the user."""
-    return f"You are {p.name}. {p.prompt.strip()}"
-
-
-def avatar_url(p: Persona) -> str | None:
-    # the filename embeds a per-upload uuid, so it cache-busts naturally
-    return f"/personas/{p.id}/avatar?v={p.avatar}" if p.avatar else None
-
 
 async def _out(p: Persona) -> PersonaOut:
     return PersonaOut(

@@ -103,7 +103,7 @@ def test_format_qa_falls_back_to_assistant():
 def test_repo_path_namespaces():
     """Registry path resolution: bare names are library/-namespaced,
     community models carry their own namespace."""
-    from routers.models import repo_path
+    from core.registry import repo_path
 
     assert repo_path("qwen3") == "library/qwen3"
     assert repo_path("x/flux2-klein") == "x/flux2-klein"

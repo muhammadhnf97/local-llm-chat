@@ -15,13 +15,6 @@ class ChatRequest(BaseModel):
     images: list[str] | None = None  # base64-encoded images for vision models
 
 
-class ChatResponse(BaseModel):
-    chat_id: str
-    answer: str
-    persona: str
-    persona_avatar: str | None = None
-
-
 class ChatSummary(BaseModel):
     chat_id: str
     title: str
