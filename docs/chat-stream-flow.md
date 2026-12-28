@@ -6,16 +6,16 @@ What happens between `POST /chat/stream` and the model seeing the prompt.
 flowchart TD
     A["POST /chat/stream<br/>query + chat_id + model + persona_id?<br/>+ think + images + debug"] --> B{chat_id<br/>provided?}
     B -->|yes| C["Chat.get_or_none uuid<br/>404 if missing"]
-    B -->|no| D["Chat.create<br/>title = first 50 chars<br/>persona = assistant-1 (default)"]
+    B -->|no| D["Chat.create<br/>title = first 50 chars initially<br/>(auto-title rewrites it after<br/>the first exchange, if enabled)"]
     C --> E[resolve persona]
     D --> E
 
     subgraph PERSONA["Persona & model resolution"]
-        E --> F{"persona_id<br/>in request?"}
-        F -->|yes| G["Persona.get_or_none<br/>manual override"]
+        E --> F{"persona_id in request<br/>AND chat empty?"}
+        F -->|yes| G["Persona.get_or_none<br/>persisted as chat persona"]
         F -->|no| H{"chat.persona_id<br/>set?"}
-        H -->|yes| I["that persona"]
-        H -->|no| J["default_persona()<br/>builtin assistant-1"]
+        H -->|yes| I["that persona<br/>(locked — immutable<br/>once messages exist)"]
+        H -->|no| J["default_persona()<br/>builtin Assistant"]
         G --> K["model = persona.model<br/>→ body.model → ★ default"]
         I --> K
         J --> K
@@ -26,7 +26,7 @@ flowchart TD
 
     subgraph BUILD["build_messages — assemble prompt"]
         M --> N["System: SYSTEM_PROMPT<br/>(global rules)"]
-        N --> O["System: persona.prompt<br/>(persona layer — replaces<br/>old per-model prompt)"]
+        N --> O["System: 'You are {name}. ' +<br/>persona.prompt — name anchor<br/>fixes identity confusion"]
         O --> P["Fetch raw tail:<br/>Context WHERE id > watermark"]
         P --> Q["embed query → 768-dim vec<br/>used for gate + RAG"]
         Q --> R["Load Segment rows for chat"]
@@ -50,8 +50,9 @@ flowchart TD
 
     AE --> AF["save_exchange:<br/>INSERT Context (persona_id)<br/>chat.tokens += usage<br/>store_exchange → vec + BM25<br/>(skipped for meta-questions)"]
     AF --> AG["SSE: debug_usage event<br/>prompt/completion/total tokens"]
-    AG --> AH["SSE done: {chat_id, persona, done}"]
+    AG --> AH["SSE done: {chat_id, persona, done}<br/>(client abort mid-stream = nothing saved,<br/>bubbles roll back, input restored)"]
     AH --> AI["Background: maybe_compress<br/>if unsummarized ≥ 10:<br/>embed questions → split at topic shifts<br/>→ one Segment per topic chunk"]
+    AI --> AJ["Background (first exchange only):<br/>maybe_generate_title — 3-6 word<br/>topic title, gated by auto_title setting,<br/>never clobbers manual renames"]
 ```
 
 ## Layers
@@ -67,12 +68,24 @@ flowchart TD
 
 ## Persona & model resolution
 
-Every chat has **exactly one persona** (`chat.persona_id`, FK):
+Every chat has **exactly one persona** (`chat.persona_id`, FK), and it is
+**locked once the conversation has any messages**:
 
-- New chats auto-assign the builtin `assistant-1`
-- `PATCH /chat/{uuid}/persona` switches it — from the header cast menu or the input-bar persona dropdown
-- `persona_id` in `ChatRequest` **persists**: it becomes the chat's persona, not just a per-message override. This is how a persona chosen on the new-chat screen (no chat exists yet to PATCH) survives the first message
-- Fallback chain: request override → chat's persona → `assistant-1`
+- New chats auto-assign the builtin `Assistant` unless the user picks one
+  on the new-chat screen — the pick travels as `persona_id` in the first
+  request and is persisted then
+- `persona_id` in later requests is **ignored** — locking exists because a
+  foreign voice in the raw tail is structurally indistinguishable from the
+  model's own: a switched-in persona reads another persona's answers as
+  *its own history* and the identity breaks (observed live: a persona
+  claimed the previous one's name and plans). Locking kills the bug class
+  by construction; the header chip and input-bar indicator are read-only
+  on existing chats
+- Fallback chain: request override (empty chat only) → chat's persona → `Assistant`
+
+The persona system layer is `You are {name}. {prompt}` — the name anchor
+gives the model ground truth for "who are you" and ties the speaker
+labels in history to its own identity.
 
 Model resolution is a separate chain: `persona.model` → request `model` → ★ default model. A persona can pin its own engine; otherwise the input-bar dropdown wins.
 
@@ -98,10 +111,22 @@ Model resolution is a separate chain: `persona.model` → request `model` → �
 
 ## Compression (see `segment-compression.md`)
 
+## Speaker labels
+
+Compression input and RAG hit blocks render exchanges with attribution —
+`Q(user): ...` / `A({persona}): ...` via `format_qa()`, resolved from each
+row's `persona_id` at build time (falls back to `A(assistant)` for
+pre-persona rows). This anchors the persona to its voice in every summary
+and retrieved block. The **raw tail deliberately stays native roles** —
+`user`/`assistant` messages are already unambiguous there — which is also
+exactly why mid-chat persona switches are incoherent (see locking above).
+
 `maybe_compress` runs after each answer: at ≥10 unsummarized rows it embeds
 each question in the compress range (all but last 4), splits where
 consecutive similarity < 0.4, merges groups < 2 rows, and writes one
-`Segment` per topic chunk — summaries from raw rows only, no chaining.
+`Segment` per topic chunk — summaries from raw rows only, no chaining,
+and the summarizer sees speaker-labeled input so summaries attribute
+naturally ("user asked X, Perlica explained Y").
 
 ## Retrieval index rules
 
@@ -116,4 +141,22 @@ consecutive similarity < 0.4, merges groups < 2 rows, and writes one
 1. `debug` (before streaming) — structured sections: system prompt (incl. persona prompt), per-segment gate decisions (label, sim, injected/skipped), raw tail, RAG hits with candidate counts, question
 2. `debug_usage` (after streaming) — real token counts: `prompt_eval_count`, `eval_count`, total
 
-Rendered as a labeled collapsible panel under the triggering user bubble, with a copy-to-clipboard button.
+Rendered as a labeled collapsible panel under the triggering user bubble, with a copy-to-clipboard button. Raw-tail and RAG entries carry the answering persona's name, so the panel mirrors the attribution the model sees.
+
+## Reading history back
+
+`GET /chat/{uuid}` paginates: newest-last pages of 100 exchanges with
+`?before_id=` (exclusive cursor — the oldest context id you hold) and
+`?limit=`; `has_more` flags older pages and user messages carry the
+context row `id` as cursor. Segments are small and always returned in
+full. The UI tops long conversations with a "load earlier messages"
+button.
+
+## Auto-titles
+
+When `auto_title` is enabled (Settings → Optimization, default on), the
+first exchange of a chat fires a one-shot background title generation —
+3-6 words, input capped, never applied over a manual rename (guard: only
+while the title still equals the truncated first query). The sidebar
+refreshes itself via a `piclabel:chats-changed` window event a few
+seconds after the first stream completes.
