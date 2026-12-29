@@ -208,7 +208,7 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
             background_tasks.add_task(
                 maybe_generate_title, chat, body.query, answer
             )
-        background_tasks.add_task(maybe_compress, chat, SEGMENT_SIZE, KEEP_RAW)
+        background_tasks.add_task(maybe_compress, chat)
         if body.debug:
             yield f"data: {json.dumps({'debug_usage': {'prompt': prompt_tokens, 'completion': completion_tokens, 'total': usage}})}\n\n"
         yield f"data: {json.dumps({'chat_id': str(chat.uuid), 'persona': persona.name, 'persona_avatar': persona_avatar_url(persona), 'done': True})}\n\n"
