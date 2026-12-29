@@ -17,6 +17,7 @@ from core.prompting import build_messages
 from core.rag import store_exchange, delete_exchanges
 from routers.models import default_model_name
 from core.utils import INDEX_SKIP_RE, maybe_compress
+from core.webfetch import find_urls, fetch_page
 from models.context import Chat, Context
 from models.setting import get_setting
 from models.image import Image
@@ -176,8 +177,11 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
         persona.model or body.model or await default_model_name()
     )
     _, image_parts, images = await resolve_request(body, model)
+    web_pages = (
+        await asyncio.gather(*(fetch_page(u) for u in find_urls(body.query)))
+    ) or None
     messages, debug = await build_messages(
-        chat, body.query, persona_prompt(persona), images
+        chat, body.query, persona_prompt(persona), images, web_pages
     )
 
     async def events():

@@ -20,6 +20,13 @@ export interface DebugInfo {
     shown: number
     exchanges: { question: string; answer: string; persona?: string | null }[]
   }
+  web: {
+    url: string
+    title: string | null
+    chars: number
+    fetched: boolean
+    error?: string | null
+  }[]
   question: string
   usage?: { prompt: number; completion: number; total: number } | null
 }
@@ -50,6 +57,17 @@ function debugToText(d: DebugInfo): string {
     '',
     `=== relevant earlier exchanges — ${d.rag.shown} of ${d.rag.merged} candidates ===`,
     d.rag.exchanges.map(ex).join('\n\n'),
+    ...(d.web.length
+      ? [
+          '',
+          `=== web content — ${d.web.filter((w) => w.fetched).length}/${d.web.length} pages fetched ===`,
+          ...d.web.map((w) =>
+            w.fetched
+              ? `--- ${w.url}${w.title ? ` — ${w.title}` : ''} (${w.chars} chars) ---`
+              : `--- ${w.url} — FETCH FAILED: ${w.error} ---`,
+          ),
+        ]
+      : []),
     '',
     '=== question ===',
     d.question,
@@ -159,6 +177,27 @@ export default function DebugDetails({ debug }: { debug: DebugInfo }) {
             </pre>
           ))}
         </DebugSection>
+
+        {debug.web.length > 0 && (
+          <DebugSection
+            title={`web content — ${debug.web.filter((w) => w.fetched).length}/${debug.web.length} pages fetched`}
+          >
+            {debug.web.map((w, j) => (
+              <p key={j} className="mt-1 font-mono text-[11px] leading-relaxed">
+                {w.fetched ? (
+                  <span className="text-emerald-700">
+                    {w.url}
+                    {w.title ? ` — ${w.title}` : ''} · {w.chars} chars injected
+                  </span>
+                ) : (
+                  <span className="text-red-600">
+                    {w.url} — fetch failed: {w.error}
+                  </span>
+                )}
+              </p>
+            ))}
+          </DebugSection>
+        )}
 
         <DebugSection title="question">
           <pre className="whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-zinc-700">

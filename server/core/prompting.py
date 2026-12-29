@@ -62,6 +62,7 @@ async def build_messages(
     query: str,
     persona_prompt: str | None = None,
     images: list[str] | None = None,
+    web_pages: list | None = None,
 ) -> tuple[list[dict], dict]:
     """Assemble the prompt; also return a structured debug description of
     which sections were injected and why."""
@@ -214,6 +215,37 @@ async def build_messages(
                 "persona": hit_names.get(r.persona_id),
             })
 
+    web_debug = []
+    if web_pages:
+        blocks = []
+        for pg in web_pages:
+            if pg.text:
+                blocks.append(
+                    f"[source: {pg.url}"
+                    + (f" — {pg.title}" if pg.title else "")
+                    + f"]\n{pg.text}"
+                )
+                web_debug.append({
+                    "url": pg.url, "title": pg.title,
+                    "chars": len(pg.text), "fetched": True,
+                })
+            else:
+                blocks.append(
+                    f"[source: {pg.url} — COULD NOT BE FETCHED: {pg.error}]\n"
+                    "The user linked this page but its content is unavailable. "
+                    "Say plainly that you could not read it — do not guess."
+                )
+                web_debug.append({
+                    "url": pg.url, "title": None,
+                    "chars": 0, "fetched": False, "error": pg.error,
+                })
+        messages.append({
+            "role": "system",
+            "content": "Web content the user provided by link — "
+            "answer from it when relevant, and cite the source:\n\n"
+            + "\n\n".join(blocks),
+        })
+
     last_msg: dict = {"role": "user", "content": query}
     if images:
         last_msg["images"] = images
@@ -230,6 +262,7 @@ async def build_messages(
         "threshold": SUMMARY_SIM_THRESHOLD,
         "raw_tail": tail_debug,
         "rag": rag_debug,
+        "web": web_debug,
         "question": query,
     }
     return messages, debug

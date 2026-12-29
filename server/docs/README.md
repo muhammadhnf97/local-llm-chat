@@ -13,7 +13,7 @@ If you are new here (human or agent), read in this order:
 2. [chat-flow.md](chat-flow.md) — the central pipeline; everything else exists to serve it
 3. [memory-system.md](memory-system.md) — the hardest part of the system: compression, retrieval, injection
 4. Reference docs as needed: [api.md](api.md) · [database.md](database.md) · [schemas.md](schemas.md)
-5. Domain docs: [model-management.md](model-management.md) · [personas.md](personas.md) · [images.md](images.md)
+5. Domain docs: [model-management.md](model-management.md) · [personas.md](personas.md) · [images.md](images.md) · [web-access.md](web-access.md)
 
 Bigger cross-cutting design documents (segment compression rationale,
 topic management lessons, the image-generation postmortem) live in the
