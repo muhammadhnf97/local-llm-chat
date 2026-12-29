@@ -186,3 +186,16 @@ Memory features fail soft, in this order of sacrifice:
 3. Compression LLM failure → the background task dies silently; rows
    stay raw; nothing accumulates incorrectly.
 4. Chat itself → never sacrificed. The user can always talk.
+
+## Known limitations
+
+- **Time does not exist in the prompt.** Rows have `created_at` in the
+  database, but nothing in the injected content carries dates — raw
+  tail entries, segment summaries, and the system prompt are all
+  timeless. Temporal questions ("what did we discuss yesterday?") hit
+  the orientation path and get topic answers, but the model cannot
+  know which parts are recent; it must either admit ignorance or
+  hallucinate ordering. Deliberately unfixed (2026-12): the fix is
+  small — date-stamp tail entries and segment labels, anchor today's
+  date in the system prompt — but no user workflow needs it yet.
+  Revisit if time-scoped memory questions become a real usage pattern.
