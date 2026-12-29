@@ -57,10 +57,14 @@ is the feature working, not failing.
 ## Content images — evidence you can see
 
 Pages carry images, and some of them are content rather than chrome.
-The filter is the user's rule: **an image with real alt text is
-content; without it, skip.** Alt text is the relevance signal —
-decorative noise rarely carries it. Svg excluded (icons/logos by
-nature), `data-src` honored for lazy-loaded images, cap 6 per page.
+The filter is two-layered. **Structural first**: images are harvested
+from trafilatura's xml extraction, meaning only graphics inside the
+article's content area are even candidates — banners, sidebar noise,
+and ads live outside that region and never reach the list at all
+(verified: an ad-heavy game wiki with Lootbar banners yields zero,
+correctly). **Then the user's rule**: real alt text or skip — alt is
+the relevance signal within the content. Svg-derived icons excluded,
+`data-src` honored for lazy loading, cap 6 per page.
 
 Crucially: **pixels are never downloaded.** Only the source URL and
 alt text persist (`web_image` rows attached to the exchange); the

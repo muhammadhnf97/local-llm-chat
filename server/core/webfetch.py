@@ -34,26 +34,26 @@ _HEADERS = {
 }
 
 
-_IMG_RE = re.compile(r"<img\s[^>]*>", re.IGNORECASE)
 _ATTR_RE = re.compile(r'(\w+)\s*=\s*["\']([^"\']*)["\']')
 
 
-def extract_images(html: str, base_url: str) -> list[dict]:
-    """Content images worth showing the user: every <img> whose alt
-    text exists. The alt is the relevance signal — decorative noise
-    (logos, spacers, icons) almost never carries real alt text, while
-    content images do. URLs are resolved to absolute; pixels are never
-    downloaded — the browser renders them straight from the source."""
+def extract_images(xml: str, base_url: str) -> list[dict]:
+    """Content images worth showing the user, from trafilatura's xml
+    extraction — graphics INSIDE the article content area only. This is
+    the structural ad filter: banners and sidebar noise live outside
+    the content region and never reach this list at all (verified:
+    an ad-heavy page yields zero, correctly). Within the content area,
+    the user's rule applies: real alt text or skip."""
     out = []
-    for tag in _IMG_RE.findall(html):
+    for tag in re.findall(r"<graphic\s[^>]*>", xml):
         attrs = dict(_ATTR_RE.findall(tag))
         alt = (attrs.get("alt") or "").strip()
         src = attrs.get("src") or attrs.get("data-src") or ""
         if not alt or not src or src.startswith("data:"):
             continue
-        if src.endswith(".svg"):
+        if re.search(r"\.svg(\.|$)", src):
             continue  # icons and logos — never content
-        url = urljoin(base_url, src)
+        url = urljoin(base_url, src.replace("&amp;", "&"))
         if not url.startswith("http"):
             continue
         if not any(i["url"] == url for i in out):
@@ -120,6 +120,9 @@ async def fetch_page(url: str) -> FetchedPage:
         return FetchedPage(url, None, None, "page too large")
 
     text = extract_text(r.text)
+    xml = trafilatura.extract(
+        r.text, include_images=True, output_format="xml"
+    ) or ""
     if not text:
         return FetchedPage(
             url, None, None, "no readable content (likely js-rendered)"
@@ -132,5 +135,5 @@ async def fetch_page(url: str) -> FetchedPage:
 
     return FetchedPage(
         url, title, text[:MAX_PAGE_CHARS], None,
-        images=extract_images(r.text, str(r.url)),
+        images=extract_images(xml, str(r.url)),
     )
