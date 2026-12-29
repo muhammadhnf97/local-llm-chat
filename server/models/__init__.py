@@ -3,6 +3,7 @@ from models.image import Image
 from models.llm import LLMModel
 from models.persona import Persona
 from models.segment import Segment
+from models.webimage import WebImage
 from models.setting import Setting
 
 __all__ = [
@@ -12,5 +13,6 @@ __all__ = [
     "LLMModel",
     "Persona",
     "Segment",
+    "WebImage",
     "Setting",
 ]

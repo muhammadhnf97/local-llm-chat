@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChatChatPostData, ChatChatPostErrors, ChatChatPostResponses, ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, CreatePersonaPersonasPostData, CreatePersonaPersonasPostErrors, CreatePersonaPersonasPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, DeleteModelModelsNameDeleteData, DeleteModelModelsNameDeleteErrors, DeleteModelModelsNameDeleteResponses, DeletePersonaPersonasPersonaIdDeleteData, DeletePersonaPersonasPersonaIdDeleteErrors, DeletePersonaPersonasPersonaIdDeleteResponses, GetAvatarPersonasPersonaIdAvatarGetData, GetAvatarPersonasPersonaIdAvatarGetErrors, GetAvatarPersonasPersonaIdAvatarGetResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetImageImagesImageIdGetData, GetImageImagesImageIdGetErrors, GetImageImagesImageIdGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetErrors, ListModelsModelsGetResponses, ListPersonasPersonasGetData, ListPersonasPersonasGetResponses, LookupModelModelsLookupGetData, LookupModelModelsLookupGetErrors, LookupModelModelsLookupGetResponses, OllamaStatusOllamaStatusGetData, OllamaStatusOllamaStatusGetResponses, PullModelModelsPullPostData, PullModelModelsPullPostErrors, PullModelModelsPullPostResponses, ReadRootGetData, ReadRootGetResponses, ReadSettingsSettingsGetData, ReadSettingsSettingsGetResponses, SearchModelsModelsSearchGetData, SearchModelsModelsSearchGetErrors, SearchModelsModelsSearchGetResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses, UpdatePersonaPersonasPersonaIdPatchData, UpdatePersonaPersonasPersonaIdPatchErrors, UpdatePersonaPersonasPersonaIdPatchResponses, UpdateSettingsSettingsPatchData, UpdateSettingsSettingsPatchErrors, UpdateSettingsSettingsPatchResponses } from './types.gen';
+import type { ChatStreamChatStreamPostData, ChatStreamChatStreamPostErrors, ChatStreamChatStreamPostResponses, CreatePersonaPersonasPostData, CreatePersonaPersonasPostErrors, CreatePersonaPersonasPostResponses, DeleteChatChatChatUuidDeleteData, DeleteChatChatChatUuidDeleteErrors, DeleteChatChatChatUuidDeleteResponses, DeleteModelModelsNameDeleteData, DeleteModelModelsNameDeleteErrors, DeleteModelModelsNameDeleteResponses, DeletePersonaPersonasPersonaIdDeleteData, DeletePersonaPersonasPersonaIdDeleteErrors, DeletePersonaPersonasPersonaIdDeleteResponses, GetAvatarPersonasPersonaIdAvatarGetData, GetAvatarPersonasPersonaIdAvatarGetErrors, GetAvatarPersonasPersonaIdAvatarGetResponses, GetChatChatChatUuidGetData, GetChatChatChatUuidGetErrors, GetChatChatChatUuidGetResponses, GetImageImagesImageIdGetData, GetImageImagesImageIdGetErrors, GetImageImagesImageIdGetResponses, ListChatsChatsGetData, ListChatsChatsGetResponses, ListModelsModelsGetData, ListModelsModelsGetErrors, ListModelsModelsGetResponses, ListPersonasPersonasGetData, ListPersonasPersonasGetResponses, LookupModelModelsLookupGetData, LookupModelModelsLookupGetErrors, LookupModelModelsLookupGetResponses, OllamaStatusOllamaStatusGetData, OllamaStatusOllamaStatusGetResponses, PullModelModelsPullPostData, PullModelModelsPullPostErrors, PullModelModelsPullPostResponses, ReadRootGetData, ReadRootGetResponses, ReadSettingsSettingsGetData, ReadSettingsSettingsGetResponses, SearchModelsModelsSearchGetData, SearchModelsModelsSearchGetErrors, SearchModelsModelsSearchGetResponses, SyncModelsEndpointModelsSyncPostData, SyncModelsEndpointModelsSyncPostResponses, UpdateChatChatChatUuidPatchData, UpdateChatChatChatUuidPatchErrors, UpdateChatChatChatUuidPatchResponses, UpdateModelModelsNamePatchData, UpdateModelModelsNamePatchErrors, UpdateModelModelsNamePatchResponses, UpdatePersonaPersonasPersonaIdPatchData, UpdatePersonaPersonasPersonaIdPatchErrors, UpdatePersonaPersonasPersonaIdPatchResponses, UpdateSettingsSettingsPatchData, UpdateSettingsSettingsPatchErrors, UpdateSettingsSettingsPatchResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,20 +17,6 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
-
-/**
- * Chat
- *
- * Send a message. Omit chat_id to start a new conversation.
- */
-export const chatChatPost = <ThrowOnError extends boolean = false>(options: Options<ChatChatPostData, ThrowOnError>): RequestResult<ChatChatPostResponses, ChatChatPostErrors, ThrowOnError> => (options.client ?? client).post<ChatChatPostResponses, ChatChatPostErrors, ThrowOnError>({
-    url: '/chat',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
 
 /**
  * Chat Stream
@@ -139,20 +125,17 @@ export const updateModelModelsNamePatch = <ThrowOnError extends boolean = false>
  * Search Models
  *
  * Substring search over the ollama registry. There is no official
- * search API — this parses the server-rendered HTML of ollama.com/search,
- * then resolves real sizes in parallel from the manifest API. If the
- * site's markup ever changes, this degrades to zero results (the exact
- * `lookup` path is unaffected).
+ * search API — this parses the server-rendered HTML of ollama.com/search
+ * (see core/registry), degrading to zero results if the markup changes.
  */
 export const searchModelsModelsSearchGet = <ThrowOnError extends boolean = false>(options: Options<SearchModelsModelsSearchGetData, ThrowOnError>): RequestResult<SearchModelsModelsSearchGetResponses, SearchModelsModelsSearchGetErrors, ThrowOnError> => (options.client ?? client).get<SearchModelsModelsSearchGetResponses, SearchModelsModelsSearchGetErrors, ThrowOnError>({ url: '/models/search', ...options });
 
 /**
  * Lookup Model
  *
- * Does this model exist in the Ollama registry? Uses the same
- * docker-registry manifest API that `ollama pull` itself uses —
- * a HEAD-equivalent check without downloading anything. Sizes come
- * from the real layer metadata.
+ * Does this exact model:tag exist? Uses the same docker-registry
+ * manifest API that `ollama pull` itself uses — a HEAD-equivalent
+ * check without downloading anything.
  */
 export const lookupModelModelsLookupGet = <ThrowOnError extends boolean = false>(options: Options<LookupModelModelsLookupGetData, ThrowOnError>): RequestResult<LookupModelModelsLookupGetResponses, LookupModelModelsLookupGetErrors, ThrowOnError> => (options.client ?? client).get<LookupModelModelsLookupGetResponses, LookupModelModelsLookupGetErrors, ThrowOnError>({ url: '/models/lookup', ...options });
 

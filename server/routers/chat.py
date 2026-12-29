@@ -24,6 +24,7 @@ from models.image import Image
 from models.llm import LLMModel
 from models.persona import Persona
 from models.segment import Segment
+from models.webimage import WebImage
 from core.personas import (
     avatar_url as persona_avatar_url,
     default_persona,
@@ -115,6 +116,7 @@ async def save_exchange(
     used: int,
     image_parts: list[tuple[str, str]] | None = None,
     persona: Persona | None = None,
+    web_images: list[dict] | None = None,
 ):
     ctx = await Context.create(
         chat=chat,
@@ -138,6 +140,10 @@ async def save_exchange(
                 )
                 for i, (mime, b64) in enumerate(image_parts)
             ]
+        )
+    if web_images:
+        await WebImage.bulk_create(
+            [WebImage(context=ctx, url=i["url"], alt=i["alt"]) for i in web_images]
         )
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()
@@ -205,9 +211,15 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
 
         answer = "".join(parts)
         first = not await Context.exists(chat=chat)
+        all_web_images = [
+            img for pg in (web_pages or []) for img in pg.images
+        ]
         await save_exchange(
-            chat, body.query, answer, usage, image_parts, persona=persona
+            chat, body.query, answer, usage, image_parts, persona=persona,
+            web_images=all_web_images or None,
         )
+        if all_web_images:
+            yield f"data: {json.dumps({'web_images': all_web_images})}\n\n"
         if first and (await get_setting("auto_title")) == "true":
             background_tasks.add_task(
                 maybe_generate_title, chat, body.query, answer
@@ -265,7 +277,8 @@ async def get_chat(
     if before_id is not None:
         qs = qs.filter(id__lt=before_id)
     rows = (
-        await qs.order_by("-id").limit(limit + 1).prefetch_related("images")
+        await qs.order_by("-id").limit(limit + 1)
+        .prefetch_related("images", "web_images")
     )
     has_more = len(rows) > limit
     rows = list(reversed(rows[:limit]))
@@ -293,14 +306,17 @@ async def get_chat(
         if row.images:
             user_msg["images"] = [f"/images/{im.id}" for im in row.images]
         messages.append(user_msg)
-        messages.append(
-            {
-                "role": "assistant",
-                "content": row.answer,
-                "persona_name": persona_names.get(row.persona_id),
-                "persona_avatar_url": persona_avatars.get(row.persona_id),
-            }
-        )
+        assistant_msg = {
+            "role": "assistant",
+            "content": row.answer,
+            "persona_name": persona_names.get(row.persona_id),
+            "persona_avatar_url": persona_avatars.get(row.persona_id),
+        }
+        if row.web_images:
+            assistant_msg["web_images"] = [
+                {"url": wi.url, "alt": wi.alt} for wi in row.web_images
+            ]
+        messages.append(assistant_msg)
     return {
         "chat_id": str(chat.uuid),
         "title": chat.title,
@@ -371,6 +387,7 @@ async def delete_chat(chat_uuid: uuid.UUID):
     ).values_list("path", flat=True):
         delete_upload(path)
     await Image.filter(context_id__in=context_ids).delete()
+    await WebImage.filter(context_id__in=context_ids).delete()
     await Context.filter(chat=chat).delete()
     await chat.delete()
     return {"chat_id": str(chat_uuid), "deleted": True}

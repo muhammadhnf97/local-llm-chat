@@ -23,6 +23,11 @@ class ChatSummary(BaseModel):
     updated_at: str
 
 
+class WebImageInfo(BaseModel):
+    url: str
+    alt: str
+
+
 class Message(BaseModel):
     role: str
     content: str
@@ -30,6 +35,7 @@ class Message(BaseModel):
     images: list[str] | None = None  # data-URLs, user messages only
     persona_name: str | None = None  # assistant messages: which persona replied
     persona_avatar_url: str | None = None  # avatar image URL, if the persona has one
+    web_images: list[WebImageInfo] | None = None  # assistant messages: evidence images from linked pages
 
 
 class SegmentInfo(BaseModel):

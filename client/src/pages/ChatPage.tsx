@@ -240,6 +240,15 @@ export default function ChatPage({
             }
             return copy
           })
+        } else if (data.web_images) {
+          setMessages((m) => {
+            const copy = [...m]
+            copy[copy.length - 1] = {
+              ...copy[copy.length - 1],
+              web_images: data.web_images,
+            }
+            return copy
+          })
         } else if (data.chat_id) {
           newChatId = data.chat_id
         }

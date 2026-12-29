@@ -11,7 +11,8 @@ silently. A page that cannot be fetched is reported to the model as
 such — an uninformed model hallucinates; an informed one says so."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import urljoin
 
 import httpx
 import trafilatura
@@ -20,6 +21,7 @@ URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
 MAX_URLS_PER_MESSAGE = 3   # more is almost always paste-accident, not intent
 FETCH_TIMEOUT = 10         # seconds per page — slow sites don't deserve the wait
 MAX_PAGE_CHARS = 4000      # injected cap per page — the token-economics valve
+MAX_IMAGES_PER_PAGE = 6    # content images with alt text — the relevance filter
 MAX_DOWNLOAD_BYTES = 3 * 1024 * 1024  # skip absurd payloads
 
 _HEADERS = {
@@ -32,12 +34,42 @@ _HEADERS = {
 }
 
 
+_IMG_RE = re.compile(r"<img\s[^>]*>", re.IGNORECASE)
+_ATTR_RE = re.compile(r'(\w+)\s*=\s*["\']([^"\']*)["\']')
+
+
+def extract_images(html: str, base_url: str) -> list[dict]:
+    """Content images worth showing the user: every <img> whose alt
+    text exists. The alt is the relevance signal — decorative noise
+    (logos, spacers, icons) almost never carries real alt text, while
+    content images do. URLs are resolved to absolute; pixels are never
+    downloaded — the browser renders them straight from the source."""
+    out = []
+    for tag in _IMG_RE.findall(html):
+        attrs = dict(_ATTR_RE.findall(tag))
+        alt = (attrs.get("alt") or "").strip()
+        src = attrs.get("src") or attrs.get("data-src") or ""
+        if not alt or not src or src.startswith("data:"):
+            continue
+        if src.endswith(".svg"):
+            continue  # icons and logos — never content
+        url = urljoin(base_url, src)
+        if not url.startswith("http"):
+            continue
+        if not any(i["url"] == url for i in out):
+            out.append({"url": url, "alt": alt[:200]})
+        if len(out) >= MAX_IMAGES_PER_PAGE:
+            break
+    return out
+
+
 @dataclass
 class FetchedPage:
     url: str
     title: str | None
     text: str | None       # extracted readable text, capped — None if extraction failed
     error: str | None      # why there's no text: http status, timeout, extraction failure
+    images: list[dict] = field(default_factory=list)  # {url, alt} — alt-carrying content images
 
 
 def find_urls(text: str) -> list[str]:
@@ -60,7 +92,7 @@ def extract_text(html: str) -> str | None:
     emerges (JS-walled pages land here)."""
     return trafilatura.extract(
         html,
-        include_links=False,
+        include_links=True,
         include_comments=False,
         include_tables=True,
     )
@@ -98,4 +130,7 @@ async def fetch_page(url: str) -> FetchedPage:
     if m:
         title = re.sub(r"\s+", " ", m.group(1)).strip()[:120]
 
-    return FetchedPage(url, title, text[:MAX_PAGE_CHARS], None)
+    return FetchedPage(
+        url, title, text[:MAX_PAGE_CHARS], None,
+        images=extract_images(r.text, str(r.url)),
+    )

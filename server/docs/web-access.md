@@ -54,6 +54,37 @@ confidence. An informed one says "I couldn't read it." Verified live
 resulted in a 404 error… I cannot say what it says." — that sentence
 is the feature working, not failing.
 
+## Content images — evidence you can see
+
+Pages carry images, and some of them are content rather than chrome.
+The filter is the user's rule: **an image with real alt text is
+content; without it, skip.** Alt text is the relevance signal —
+decorative noise rarely carries it. Svg excluded (icons/logos by
+nature), `data-src` honored for lazy-loaded images, cap 6 per page.
+
+Crucially: **pixels are never downloaded.** Only the source URL and
+alt text persist (`web_image` rows attached to the exchange); the
+browser renders images straight from the origin site in the chat UI,
+beneath the assistant's answer. No vision tokens, no storage, no
+pipelines — the model never "sees" them at all. Broken/hotlink-blocked
+images hide themselves client-side.
+
+Honest noise note: the filter is the user's explicit spec and favors
+inclusion — chrome images with good accessibility discipline
+(Wikipedia logos, "edit" icons) slip through alongside real content.
+The cost of noise is scrolling past small thumbnails; the cost of
+over-filtering would be missing the content that matters. Asymmetric
+consequences argue for the simple rule.
+
+## Links in extracted text
+
+Extraction keeps links (`include_links=True`) so the model can mention
+a page's onward URLs in its answer — the manual recursion loop: the
+model reads, references the interesting link, the user pastes it.
+Automatic recursion is deliberately absent: fetching is trivial but
+*judging which link matters* requires the model in a decision loop —
+that is tool-calling territory, documented in the roadmap conversation.
+
 ## Memory interaction — deliberately none
 
 Fetched page text never enters the retrieval indexes. Indexing embeds

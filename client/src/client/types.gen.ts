@@ -118,28 +118,6 @@ export type ChatRequest = {
 };
 
 /**
- * ChatResponse
- */
-export type ChatResponse = {
-    /**
-     * Chat Id
-     */
-    chat_id: string;
-    /**
-     * Answer
-     */
-    answer: string;
-    /**
-     * Persona
-     */
-    persona: string;
-    /**
-     * Persona Avatar
-     */
-    persona_avatar?: string | null;
-};
-
-/**
  * ChatSummary
  */
 export type ChatSummary = {
@@ -213,6 +191,10 @@ export type Message = {
      * Persona Avatar Url
      */
     persona_avatar_url?: string | null;
+    /**
+     * Web Images
+     */
+    web_images?: Array<WebImageInfo> | null;
 };
 
 /**
@@ -485,30 +467,19 @@ export type ValidationError = {
     };
 };
 
-export type ChatChatPostData = {
-    body: ChatRequest;
-    path?: never;
-    query?: never;
-    url: '/chat';
-};
-
-export type ChatChatPostErrors = {
+/**
+ * WebImageInfo
+ */
+export type WebImageInfo = {
     /**
-     * Validation Error
+     * Url
      */
-    422: HttpValidationError;
-};
-
-export type ChatChatPostError = ChatChatPostErrors[keyof ChatChatPostErrors];
-
-export type ChatChatPostResponses = {
+    url: string;
     /**
-     * Successful Response
+     * Alt
      */
-    200: ChatResponse;
+    alt: string;
 };
-
-export type ChatChatPostResponse = ChatChatPostResponses[keyof ChatChatPostResponses];
 
 export type ChatStreamChatStreamPostData = {
     body: ChatRequest;
