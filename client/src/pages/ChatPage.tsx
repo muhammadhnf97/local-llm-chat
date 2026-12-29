@@ -154,7 +154,14 @@ export default function ChatPage({
       'vision'
     ) ?? false
 
-  const chatImages = [...new Set(messages.flatMap((m) => m.images ?? []))]
+  const chatImages = [
+    ...new Set(
+      messages.flatMap((m) => [
+        ...(m.images ?? []),
+        ...(m.web_images?.map((wi) => wi.url) ?? []),
+      ])
+    ),
+  ]
   const hasMedia = chatImages.length > 0
   const hasSegments = (chat?.segments.length ?? 0) > 0
   const hasUtilities = hasMedia || hasSegments

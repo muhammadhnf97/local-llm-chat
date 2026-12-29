@@ -36,6 +36,9 @@ export default function UtilitiesPanel({
                 src={src}
                 alt=""
                 onClick={() => onImageClick(src)}
+                onError={(e) => {
+                  ;(e.target as HTMLImageElement).style.display = 'none'
+                }}
                 className="aspect-square w-full cursor-zoom-in rounded-lg object-cover ring-1 ring-zinc-200"
               />
             ))}
