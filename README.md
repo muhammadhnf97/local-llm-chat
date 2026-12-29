@@ -1,20 +1,54 @@
 # local-llm-chat
 
-Local-first AI chat platform — React frontend + FastAPI backend + local LLM inference via Ollama. No cloud APIs: everything runs on your machine.
+Local-first AI chat with **auditable memory** — React + FastAPI + Ollama.
+No cloud APIs, no accounts, no data leaving your machine: the models,
+the memory, and the embeddings all live in one SQLite file and one
+Ollama instance.
+
+The product bet: most chat apps make memory opaque. This one shows you
+**exactly what the model was told** — every compressed summary, every
+retrieved exchange, every injection decision, with the similarity
+scores that caused it.
 
 ## Features
 
-- **Chat with persistent memory** — conversations stored in SQLite, resumed across sessions via UUID
-- **Per-topic memory** — old exchanges compress into per-topic `Segment` summaries with semantic boundary detection (topic shifts split segments), injected only when relevant to the query
-- **Hybrid retrieval (RAG)** — exchanges embedded with `nomic-embed-text` (sqlite-vec) *and* keyword-searched with BM25, with similarity score floors; meta-questions are never indexed
-- **Debug mode** — opt-in panel showing exactly what is sent to the LLM: gated sections, similarity scores, and real token counts
-- **Streaming responses** — SSE token streaming from Ollama to the browser, rendered live
-- **Thinking mode** — opt-in reasoning stream for thinking-capable models, shown as a collapsible block
-- **Multi-model support** — models synced from Ollama into SQLite with capability detection (thinking/vision/tools); per-model prompts stack on top of the global system prompt; per-request model selection
-- **Image attachments** — upload or drag-and-drop images for vision-capable models; client-side 1MB resize, stored as files in `server/uploads/`, re-injected into context when the query references them
-- **Token tracking** — real usage counts (`prompt_eval_count`, `eval_count`) per exchange and per chat
-- **Chat management** — list, rename, delete conversations; full history per chat
-- **Typed API contract** — OpenAPI spec → TypeScript client generated via `@hey-api/openapi-ts`
+**Conversation**
+- **Streaming chat** — SSE token streaming, stop button, thinking-mode
+  stream for capable models
+- **Personas** — named voices with their own system prompts, avatars,
+  and optional model overrides; one per chat, locked once the
+  conversation starts (memory attribution depends on it)
+- **Auto-titles** — first exchange gets summarized into a proper chat
+  title in the background; manual renames are never clobbered
+- **Image attachments** — drag-and-drop for vision-capable models;
+  signature-validated, stored as files, re-injected when later queries
+  reference them
+- **Debug mode** — opt-in panel rendering the exact memory assembly:
+  which segments injected and why, retrieval hits, token counts
+
+**Memory** (the hard part — see `server/docs/memory-system.md`)
+- **Per-topic compression** — old exchanges compress into segment
+  summaries split at *semantic* topic boundaries; no summary chaining,
+  so drift never accumulates
+- **Hybrid retrieval** — vector search (nomic-embed-text + sqlite-vec)
+  merged with BM25 keywords, covering both paraphrase and exact terms
+- **Selective injection** — summaries gated by query similarity,
+  retrieval restricted to compressed history, meta-questions never
+  indexed
+- **Graceful degradation** — no embedding model means no retrieval,
+  not no chat; memory features fail soft, conversation never does
+
+**Model management** (see `server/docs/model-management.md`)
+- **Registry search & install** — search the whole Ollama registry
+  (official, experimental, community) with real download sizes and
+  one-line descriptions, install with streaming progress, uninstall
+  with a click
+- **Fit verdicts** — every model graded against your machine's RAM
+  before you download gigabytes: comfortable / tight / won't fit
+- **Capability detection** — vision/thinking/tools synced per model;
+  images are gated on what the model can actually see
+- **Default promotion** — delete the default model and the next
+  enabled one takes over; the system never sits broken
 
 ## Stack
 
@@ -22,52 +56,60 @@ Local-first AI chat platform — React frontend + FastAPI backend + local LLM in
 |---|---|
 | Frontend | React 19, TypeScript, Tailwind CSS 4, Vite, react-router, lucide-react |
 | API client | `@hey-api/openapi-ts` (generated from `/openapi.json`) |
-| API | FastAPI |
+| API | FastAPI + SSE (`text/event-stream`) |
 | ORM | Tortoise ORM 1.x |
 | Database | SQLite (`server/database/piclabel.db`) |
-| LLM | Ollama — any pulled model (qwen3.5, dolphin3, roleplay fine-tunes…) |
-| Vision | Ollama `images` field — capability-gated per model |
-| Embeddings | Ollama — `nomic-embed-text` (768-dim) |
-| Vector search | sqlite-vec (`vec0` virtual table) + BM25 (bm25s) |
-| Streaming | Server-Sent Events (`text/event-stream`) |
-| Package/env | uv (Python 3.15), pnpm |
+| LLM | Ollama — any pulled model |
+| Embeddings | Ollama `nomic-embed-text` (768-dim) |
+| Vector search | sqlite-vec (`vec0`) + BM25 (`bm25s`) |
+| Package/env | uv (Python), pnpm (Node) |
 
 ## Project structure
 
 ```
-server/
-├── main.py               # app init, router registration, OpenAPI metadata
-├── routers/
-│   └── chat.py           # /chat, /chat/stream, /chats, /chat/{uuid} CRUD
-├── core/
-│   ├── llm.py            # Ollama chat client (buffered + streaming)
-│   ├── embed.py          # Ollama embedding client
-│   ├── rag.py            # store/search/delete exchanges (vec0)
-│   ├── search.py         # BM25 keyword search
-│   └── utils.py          # maybe_compress (semantic boundaries), gates, INDEX_SKIP_RE
-├── models/
-│   ├── context.py        # Chat + Context models
-│   └── segment.py        # Segment model (per-topic compressed summaries)
-├── schema/
-│   └── chat.py           # Pydantic request/response models
-└── database/
-    └── db.py             # DB paths, Tortoise registration, vec0 init
+server/                   # FastAPI backend — see server/docs/ for the full manual
+├── main.py               # app init, router registration
+├── routers/              # thin transport shells — no domain logic
+│   ├── chat.py           # /chat/stream, /chats, /chat/{uuid}, /images/{id}
+│   ├── models.py         # /models*, /ollama/status — inventory + registry
+│   ├── personas.py       # /personas CRUD + avatars
+│   └── settings.py       # /settings preferences
+├── core/                 # domain logic — no HTTP
+│   ├── prompting.py      # memory read-path: build_messages assembly
+│   ├── utils.py          # compression write-path: semantic segments
+│   ├── registry.py       # ollama registry discovery (search/lookup/fit)
+│   ├── personas.py       # persona domain helpers
+│   ├── rag.py            # vector index (sqlite-vec)
+│   ├── search.py         # BM25 keyword index
+│   ├── images.py         # upload validation + storage
+│   ├── llm.py            # ollama chat transport
+│   └── embed.py          # nomic-embed-text client
+├── models/               # Tortoise ORM: chat, context, segment,
+│                         # persona, llm_model, image, setting
+├── schema/               # pydantic request/response shapes
+├── database/             # paths, Tortoise registration, vec0 init
+├── tests/                # pytest — 35 tests, in-memory, LLM mocked
+└── docs/                 # the backend manual — read this first
 
-client/
+client/                   # React frontend
 ├── src/
-│   ├── App.tsx           # router + layout (sidebar + chat pane)
-│   ├── components/Sidebar.tsx   # chat list, rename/delete menu
-│   ├── pages/ChatPage.tsx       # messages, SSE streaming, input
-│   └── client/           # generated hey-api SDK (do not edit)
-└── openapi-ts.config.ts  # spec → client codegen config
+│   ├── pages/ChatPage.tsx       # conversation orchestration
+│   ├── components/              # Composer, Sidebar, SettingsModal,
+│   │                            # ModelsTab, PersonaLibrary, DebugPanel…
+│   ├── lib/                     # sse reader, hooks, model caps, helpers
+│   └── client/                  # generated hey-api SDK (do not edit)
+└── openapi-ts.config.ts         # spec → client codegen
+
+docs/                     # big cross-cutting design docs (compression
+                          # rationale, topic management, postmortems)
 ```
 
 ## Setup
 
 ```bash
-# prerequisites: Ollama running with models pulled
-ollama pull qwen3.5:4b-mlx   # chat model — pick any you like in the app
-ollama pull nomic-embed-text # embeddings (required)
+# prerequisites: Ollama installed and running
+ollama pull qwen3.5:4b-mlx   # any chat model — or install one in the app's settings
+ollama pull nomic-embed-text # embeddings — optional but needed for retrieval memory
 
 # backend
 cd server
@@ -80,60 +122,37 @@ pnpm install
 pnpm dev          # http://localhost:5173 (proxies /api → :8888)
 ```
 
-## API
+Everything after that is self-serve: models can be searched, installed,
+and managed from the settings modal inside the app.
 
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/chat` | Send message, get full answer (non-streaming) |
-| `POST` | `/chat/stream` | Same, but SSE token stream (`data: {"token": ...}` events; `debug: true` adds prompt-structure + token-usage events) |
-| `GET` | `/chats` | List conversations, most recent first |
-| `GET` | `/chat/{uuid}` | Chat detail + full message history |
-| `PATCH` | `/chat/{uuid}` | Rename a conversation |
-| `DELETE` | `/chat/{uuid}` | Delete conversation, messages, and embeddings |
+## Documentation
 
-`POST /chat` body:
+This README is the map; the manuals are the territory:
 
-```json
-{ "query": "what did we discuss earlier?", "chat_id": null, "debug": false }
-```
+- **`server/docs/`** — the backend manual: architecture and layer rules,
+  full API reference, database schema, and narrative flows for chat,
+  memory, model management, personas, and images. Start with
+  `server/docs/README.md`.
+- **`docs/`** — big cross-cutting design documents: compression
+  rationale, topic-management lessons, the image-generation postmortem,
+  install-flow notes.
 
-- `chat_id` omitted/null → creates a new chat, returns its UUID
-- `chat_id` set → continues that chat
-- `debug: true` → stream includes the assembled prompt sections and token usage (used by the in-app debug panel)
-
-## How memory works
-
-Each turn sends the LLM a bounded, curated context:
-
-```
-system prompt
-+ segment summaries    (one per topic; gated per segment:
-                        cosine sim ≥ 0.5 vs query, or all for
-                        orientation questions)
-+ raw tail             (exchanges after watermark, ≤1200 chars each)
-+ retrieved exchanges  (top-6, hybrid vector + BM25, ≤800 chars each)
-+ new question
-```
-
-- **Compression** triggers when ≥10 unsummarized exchanges accumulate; all but the last 4 are split at semantic topic boundaries (consecutive-question embedding similarity < 0.4) and each topic chunk becomes a `Segment` with its own summary — no summary chaining, so no drift accumulation
-- **Summary gate** — each segment is only injected when the query embedding is similar enough (≥0.5 cosine) or the query is about the conversation itself; prevents stale topics polluting unrelated prompts
-- **Vector retrieval** embeds `Q + answer[:300]`, KNN-searches `context_vec` filtered by `chat_id`, and keeps only hits with cosine sim ≥ 0.45 (zero hits allowed)
-- **BM25 retrieval** keyword-searches this chat's exchanges, keeps hits ≥ 30% of the top score, and merges with vector hits — covers exact terms vectors miss (names, scores, jargon)
-- **Index exclusions** — meta/orientation questions ("remember…", "what did we…") are never embedded or keyword-indexed
-- **Dedup** — retrieved hits are restricted to `id ≤ watermark`, so rows already in the raw tail can't appear twice
+Both are maintained under a simple contract: change behavior, update
+the doc in the same commit.
 
 ## Regenerating the API client
 
-After changing backend endpoints/schemas:
+After changing backend endpoints or schemas:
 
 ```bash
 cd client
-pnpm run openapi       # fetches localhost:8888/openapi.json → src/client/
+pnpm run openapi    # fetches localhost:8888/openapi.json → src/client/
 ```
 
-## Database
+## Testing
 
-Single SQLite file, two access patterns:
-
-- `chat`, `context`, `segment` — Tortoise ORM models
-- `context_vec` — sqlite-vec virtual table (raw `sqlite3` + extension), stores one 768-dim embedding per Context row (`rowid` = `context.id`)
+```bash
+cd server
+uv run pytest       # 35 tests — memory pipeline, personas, stream
+                    # endpoint end-to-end, model lifecycle
+```
