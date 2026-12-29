@@ -16,9 +16,9 @@ relevant — and show the user exactly what was injected.
 ```mermaid
 flowchart LR
     subgraph WRITE["write-path — after each exchange"]
-        SE[save_exchange] --> IDX{meta-question?<br/>INDEX_SKIP_RE}
-        IDX -->|no| VEC[context_vec<br/>embedding rowid = context.id]
-        IDX -->|yes| SKIP[not indexed]
+        SE[save_exchange<br/>context row — ALWAYS written] --> IDX{meta-question?<br/>INDEX_SKIP_RE}
+        IDX -->|no| VEC[context_vec — embedding<br/>rowid = context.id]
+        IDX -->|yes| SKIP[row kept in context table<br/>no embedding written<br/>derived index only]
         SE --> CMP[maybe_compress<br/>background, per-chat lock]
         CMP --> SEG[segment rows<br/>semantic boundaries]
     end
