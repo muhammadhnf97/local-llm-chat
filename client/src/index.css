@@ -37,6 +37,10 @@
   }
 }
 
+.md {
+  overflow-wrap: break-word;
+}
+
 .md > *:first-child {
   margin-top: 0;
 }

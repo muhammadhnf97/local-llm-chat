@@ -69,7 +69,7 @@ export default function ChatMessage({
               <span className="typing-dot">.</span>
             </span>
           ) : isUser ? (
-            <span className="whitespace-pre-wrap">{msg.content}</span>
+            <span className="whitespace-pre-wrap wrap-break-word">{msg.content}</span>
           ) : (
             <div className="md">
               <ReactMarkdown
