@@ -98,13 +98,44 @@ digested the page well, the digest is what memory keeps. Stale web
 text looming in future prompts is exactly the pollution the indexing
 gate exists to prevent.
 
+## Carryover — pages survive into follow-ups
+
+Fetched pages are **stored** (`web_page` table: url, title, the text
+exactly as injected, and an embedding of title + lead text) so that
+follow-up questions can re-receive the content without re-downloading.
+Without this, every follow-up was blind — the model lost the page the
+moment the exchange ended and would even deny it could read links at
+all (observed in practice). Storage over re-fetching: zero latency,
+zero repeated load on the site, and a faithful audit record. The
+refresh contract is manual: paste the link again, get fresh content.
+
+The trigger mirrors the memory system's own dual structure:
+
+- **Follow-up window** — a page fetched within the last
+  `CARRYOVER_WINDOW` (4) exchanges rides free. Terse follow-ups
+  ("and the second point?", "I mean the site") carry almost no
+  semantic signal — measured at 0.37 cosine, below noise — so no
+  relevance gate can catch them. Recency has to.
+- **Similarity gate** — beyond the window, the page must earn
+  re-entry: `cosine(query, page) >= CARRYOVER_SIM` (0.40), measured
+  against real usage: topical follow-ups score 0.42–0.50, topic drift
+  0.31–0.34. The query embedding is already computed for memory
+  retrieval, so the gate is nearly free.
+
+Caps: at most `CARRYOVER_MAX_PAGES` (2) carryover pages per message,
+newest first, deduplicated by URL, and never duplicating a page that
+was fresh-fetched in the current message. Re-injected content is
+framed as *"shared earlier, content as fetched at the time"* so the
+model does not mistake it for a fresh paste.
+
 ## Debug visibility
 
 `debug.web` — one entry per detected URL: `{url, title, chars,
-fetched, error?}`. Rendered in the debug panel as its own section,
-green for fetched, red for failures. The auditability promise extends
-to external evidence: the user can always verify what the model was
-shown.
+fetched, error?}`, plus `carryover, reason, similarity` on re-injected
+entries. Rendered in the debug panel as its own section, green for
+fetched, red for failures, carryover entries annotated with their
+trigger. The auditability promise extends to external evidence: the
+user can always verify what the model was shown, and why.
 
 ## Known limits
 

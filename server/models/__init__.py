@@ -4,6 +4,7 @@ from models.llm import LLMModel
 from models.persona import Persona
 from models.segment import Segment
 from models.webimage import WebImage
+from models.webpage import WebPage
 from models.setting import Setting
 
 __all__ = [
@@ -14,5 +15,6 @@ __all__ = [
     "Persona",
     "Segment",
     "WebImage",
+    "WebPage",
     "Setting",
 ]

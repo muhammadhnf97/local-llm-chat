@@ -18,6 +18,7 @@ from core.rag import store_exchange, delete_exchanges
 from routers.models import default_model_name
 from core.utils import INDEX_SKIP_RE, maybe_compress
 from core.webfetch import find_urls, fetch_page
+from core.embed import try_embed
 from models.context import Chat, Context
 from models.setting import get_setting
 from models.image import Image
@@ -25,6 +26,7 @@ from models.llm import LLMModel
 from models.persona import Persona
 from models.segment import Segment
 from models.webimage import WebImage
+from models.webpage import WebPage
 from core.personas import (
     avatar_url as persona_avatar_url,
     default_persona,
@@ -117,6 +119,7 @@ async def save_exchange(
     image_parts: list[tuple[str, str]] | None = None,
     persona: Persona | None = None,
     web_images: list[dict] | None = None,
+    web_pages: list | None = None,
 ):
     ctx = await Context.create(
         chat=chat,
@@ -144,6 +147,20 @@ async def save_exchange(
     if web_images:
         await WebImage.bulk_create(
             [WebImage(context=ctx, url=i["url"], alt=i["alt"]) for i in web_images]
+        )
+    if web_pages:
+        await WebPage.bulk_create(
+            [
+                WebPage(
+                    context=ctx,
+                    url=pg.url,
+                    title=pg.title,
+                    text=pg.text,
+                    embedding=pg.embedding,
+                )
+                for pg in web_pages
+                if pg.text
+            ]
         )
     chat.tokens = (chat.tokens or 0) + used
     await chat.save()
@@ -186,6 +203,19 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     web_pages = (
         await asyncio.gather(*(fetch_page(u) for u in find_urls(body.query)))
     ) or None
+    if web_pages:
+        # embedding input matches the measured carryover gate: title + lead text
+        vecs = await asyncio.gather(
+            *(
+                asyncio.to_thread(
+                    try_embed, (pg.title or "") + "\n" + (pg.text or "")[:600]
+                )
+                for pg in web_pages
+                if pg.text
+            )
+        )
+        for pg, vec in zip((p for p in web_pages if p.text), vecs):
+            pg.embedding = vec
     messages, debug = await build_messages(
         chat, body.query, persona_prompt(persona), images, web_pages
     )
@@ -217,6 +247,7 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
         await save_exchange(
             chat, body.query, answer, usage, image_parts, persona=persona,
             web_images=all_web_images or None,
+            web_pages=web_pages,
         )
         if all_web_images:
             yield f"data: {json.dumps({'web_images': all_web_images})}\n\n"

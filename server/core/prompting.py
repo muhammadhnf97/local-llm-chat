@@ -21,6 +21,7 @@ from core.utils import (
 from models.context import Chat, Context
 from models.image import Image
 from models.segment import Segment
+from models.webpage import WebPage
 
 SYSTEM_PROMPT = (
     "Reply in English. If you are not sure about a fact, say so instead of guessing. "
@@ -29,7 +30,10 @@ SYSTEM_PROMPT = (
     "When I ask about our earlier conversation, answer only from the history "
     "provided and say plainly if it is insufficient. "
     "If the answer already exists in the provided context, find another answer as additional of previous answer "
-    "For general questions, answer normally from your own knowledge."
+    "For general questions, answer normally from your own knowledge. "
+    "When my message includes a link, the page content is fetched and provided "
+    "to you — never claim you cannot open links. If the content is missing, "
+    "say the page could not be fetched."
 )
 SUMMARY_SIM_THRESHOLD = 0.5  # min cosine sim to inject chat summary
 MAX_EXCHANGE_CHARS = 1200    # cap Q+A text injected per raw-tail exchange
@@ -40,6 +44,11 @@ IMAGE_REF_RE = re.compile(
     re.IGNORECASE,
 )
 IMAGE_REINJECT_LIMIT = 4     # max recent exchanges whose images get re-sent
+CARRYOVER_WINDOW = 4         # exchanges a fetched page rides free after being linked
+CARRYOVER_SIM = 0.40         # min cosine sim for older pages — measured: topical
+                             # follow-ups score 0.42-0.50, topic drift 0.31-0.34
+CARRYOVER_MAX_PAGES = 2      # cap re-injected pages per message — budget discipline
+CARRYOVER_SCAN = 30          # how far back stored pages are even considered
 
 
 # (chat_id, summary_text) -> embedding; texts are immutable so keys never stale
@@ -245,6 +254,65 @@ async def build_messages(
             "answer from it when relevant, and cite the source:\n\n"
             + "\n\n".join(blocks),
         })
+
+    # --- carryover: re-inject pages fetched earlier in this chat ---
+    # Mirrors the memory system's dual structure: pages inside the follow-up
+    # window ride free (terse follow-ups like "and the second point?" carry
+    # no semantic signal), older pages must earn relevance through the same
+    # embedding gate as everything else. Never re-fetched — the stored text
+    # is exactly what the model saw, and re-pasting the link is the refresh.
+    fresh_urls = {pg.url for pg in web_pages or []}
+    stored = await WebPage.filter(context__chat=chat).order_by("-id").limit(
+        CARRYOVER_SCAN
+    )
+    if stored:
+        recent_ids = set(
+            await Context.filter(chat=chat)
+            .order_by("-id")
+            .limit(CARRYOVER_WINDOW)
+            .values_list("id", flat=True)
+        )
+        seen_urls = set(fresh_urls)
+        picked = []
+        for row in stored:  # newest first — priority order for the cap
+            if len(picked) >= CARRYOVER_MAX_PAGES:
+                break
+            if row.url in seen_urls:
+                continue
+            seen_urls.add(row.url)
+            sim = (
+                cosine_sim(query_vec, row.embedding)
+                if query_vec is not None and row.embedding
+                else 0.0
+            )
+            if row.context_id in recent_ids:
+                reason = "follow-up window"
+            elif sim >= CARRYOVER_SIM:
+                reason = "similarity"
+            else:
+                continue
+            picked.append((row, reason, sim))
+        if picked:
+            blocks = []
+            for row, reason, sim in picked:
+                blocks.append(
+                    f"[source: {row.url}"
+                    + (f" — {row.title}" if row.title else "")
+                    + f"]\n{row.text}"
+                )
+                web_debug.append({
+                    "url": row.url, "title": row.title,
+                    "chars": len(row.text), "fetched": True,
+                    "carryover": True, "reason": reason,
+                    "similarity": round(sim, 3),
+                })
+            messages.append({
+                "role": "system",
+                "content": "Earlier in this conversation the user shared "
+                "these pages — content as fetched at the time. Answer from "
+                "it when relevant, and cite the source:\n\n"
+                + "\n\n".join(blocks),
+            })
 
     last_msg: dict = {"role": "user", "content": query}
     if images:

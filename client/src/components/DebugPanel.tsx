@@ -26,6 +26,9 @@ export interface DebugInfo {
     chars: number
     fetched: boolean
     error?: string | null
+    carryover?: boolean
+    reason?: string
+    similarity?: number
   }[]
   question: string
   usage?: { prompt: number; completion: number; total: number } | null
@@ -63,7 +66,7 @@ function debugToText(d: DebugInfo): string {
           `=== web content — ${d.web.filter((w) => w.fetched).length}/${d.web.length} pages fetched ===`,
           ...d.web.map((w) =>
             w.fetched
-              ? `--- ${w.url}${w.title ? ` — ${w.title}` : ''} (${w.chars} chars) ---`
+              ? `--- ${w.url}${w.title ? ` — ${w.title}` : ''} (${w.chars} chars)${w.carryover ? ` — carryover: ${w.reason}, sim ${w.similarity}` : ''} ---`
               : `--- ${w.url} — FETCH FAILED: ${w.error} ---`,
           ),
         ]
@@ -188,6 +191,13 @@ export default function DebugDetails({ debug }: { debug: DebugInfo }) {
                   <span className="text-emerald-700">
                     {w.url}
                     {w.title ? ` — ${w.title}` : ''} · {w.chars} chars injected
+                    {w.carryover && (
+                      <span className="text-zinc-500">
+                        {' '}
+                        · carryover: {w.reason}
+                        {w.similarity != null && `, sim ${w.similarity}`}
+                      </span>
+                    )}
                   </span>
                 ) : (
                   <span className="text-red-600">

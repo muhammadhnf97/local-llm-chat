@@ -70,6 +70,7 @@ class FetchedPage:
     text: str | None       # extracted readable text, capped — None if extraction failed
     error: str | None      # why there's no text: http status, timeout, extraction failure
     images: list[dict] = field(default_factory=list)  # {url, alt} — alt-carrying content images
+    embedding: list[float] | None = None  # carryover gate input — transient, never sent anywhere
 
 
 def find_urls(text: str) -> list[str]:

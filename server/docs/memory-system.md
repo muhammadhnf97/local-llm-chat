@@ -118,6 +118,7 @@ looms larger in attention:
 | 5 | raw tail exchanges (user/assistant pairs, ≤ 1200 chars each) | all rows above watermark |
 | 6 | retrieved older exchanges (≤ 800 chars each, ≤ 6 hits) | rows at/below watermark only |
 | 7 | web content from user-pasted URLs (see web-access.md) | when URLs present |
+| 7b | carryover web pages from earlier exchanges | recent: last 4 exchanges; older: cosine ≥ 0.40 |
 | 8 | the user's query (+ images if any) | always, last |
 
 ### Key decisions, and why
@@ -165,7 +166,7 @@ shape:
     "vector_candidates", "keyword_candidates", "merged", "shown",
     "exchanges": [{"question", "answer", "persona"}]
   },
-  "web": [{"url", "title", "chars", "fetched", "error?"}],
+  "web": [{"url", "title", "chars", "fetched", "error?", "carryover?", "reason?", "similarity?"}],
   "question": ...
 }
 ```
