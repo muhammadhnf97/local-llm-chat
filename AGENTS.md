@@ -1,6 +1,7 @@
 # piclabel — agent notes
 
 ## Commit style
+- NEVER commit without explicit user approval first. Present the change, wait for the go-ahead.
 - Plain commit messages: NO "Generated with Devin" trailer, NO "Co-Authored-By" line (user preference, 2026-12).
 - Thematic commits — split by concern even when files interleave; repo history follows feat/fix/chore/docs prefixes.
 
