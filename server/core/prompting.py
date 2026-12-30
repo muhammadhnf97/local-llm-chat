@@ -49,6 +49,20 @@ CARRYOVER_SIM = 0.40         # min cosine sim for older pages — measured: topi
                              # follow-ups score 0.42-0.50, topic drift 0.31-0.34
 CARRYOVER_MAX_PAGES = 2      # cap re-injected pages per message — budget discipline
 CARRYOVER_SCAN = 30          # how far back stored pages are even considered
+MAX_DIGEST_LINKS = 15        # nav digest rows injected per page — full urls, copyable
+
+
+def link_digest(links: list | None) -> str:
+    """Compact rendering of a page's nav map for injection. Full URLs
+    deliberately — small models copy accurately but construct poorly.
+    This block is what makes navigation questions answerable: the model
+    cannot fetch a page it does not know exists."""
+    if not links:
+        return ""
+    rows = "\n".join(
+        f"- {l['url']} — {l['text']}" for l in links[:MAX_DIGEST_LINKS]
+    )
+    return f"\n[pages linked from this site]\n{rows}"
 
 
 # (chat_id, summary_text) -> embedding; texts are immutable so keys never stale
@@ -233,6 +247,7 @@ async def build_messages(
                     f"[source: {pg.url}"
                     + (f" — {pg.title}" if pg.title else "")
                     + f"]\n{pg.text}"
+                    + link_digest(getattr(pg, "links", None))
                 )
                 web_debug.append({
                     "url": pg.url, "title": pg.title,
@@ -299,6 +314,7 @@ async def build_messages(
                     f"[source: {row.url}"
                     + (f" — {row.title}" if row.title else "")
                     + f"]\n{row.text}"
+                    + link_digest(row.links)
                 )
                 web_debug.append({
                     "url": row.url, "title": row.title,

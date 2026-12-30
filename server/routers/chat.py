@@ -13,7 +13,7 @@ from core.images import (
     save_named_upload,
 )
 from core.llm import llm_response, llm_stream
-from core.prompting import build_messages
+from core.prompting import build_messages, link_digest
 from core.rag import store_exchange, delete_exchanges
 from routers.models import default_model_name
 from core.utils import INDEX_SKIP_RE, maybe_compress
@@ -42,6 +42,38 @@ from schema.chat import (
 )
 
 router = APIRouter(tags=["chat"])
+
+MAX_TOOL_ITERATIONS = 3   # observe-decide-act cycles per message — bounded by construction
+MAX_TOOL_PAGES = 4        # total pages the model may pull per message
+MAX_CALLS_PER_ITER = 2    # parallel fetches honored per iteration
+FETCH_PAGE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "fetch_page",
+        "description": (
+            "Fetch a web page and read its text content. Use this when the user "
+            "asks about a page or section of a site you do not have content for "
+            "yet — linked pages are listed after each page's text."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "Absolute http(s) URL to fetch",
+                }
+            },
+            "required": ["url"],
+        },
+    },
+}
+TOOL_INSTRUCTION = (
+    "You have a fetch_page tool. When the user asks about a specific page or "
+    "section of a site (careers, about, pricing…) and its content is not already "
+    "provided, fetch it with the tool instead of saying you cannot access it. "
+    "Linked pages are listed after each page's text. Do not fetch speculatively "
+    "— answer directly from content you already have when it is sufficient."
+)
 
 async def route_persona(
     chat: Chat, forced_id: int | None = None
@@ -157,6 +189,7 @@ async def save_exchange(
                     title=pg.title,
                     text=pg.text,
                     embedding=pg.embedding,
+                    links=pg.links or None,
                 )
                 for pg in web_pages
                 if pg.text
@@ -219,6 +252,13 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
     messages, debug = await build_messages(
         chat, body.query, persona_prompt(persona), images, web_pages
     )
+    # the tool loop engages only when web content is in play — a fresh paste
+    # now, or stored pages from earlier (carryover candidates). Pure local
+    # conversation never pays for or risks tool behavior.
+    has_web_history = await WebPage.filter(context__chat=chat).exists()
+    tools_active = bool(web_pages) or has_web_history
+    if tools_active:
+        messages.insert(-1, {"role": "system", "content": TOOL_INSTRUCTION})
 
     async def events():
         yield f"data: {json.dumps({'persona': persona.name, 'persona_avatar': persona_avatar_url(persona)})}\n\n"
@@ -228,26 +268,84 @@ async def chat_stream(body: ChatRequest, background_tasks: BackgroundTasks):
         usage = 0
         prompt_tokens = 0
         completion_tokens = 0
-        async for ev in llm_stream(messages, model=model, think=body.think):
-            if "token" in ev:
-                parts.append(ev["token"])
-                yield f"data: {json.dumps({'token': ev['token']})}\n\n"
-            elif "thinking" in ev:
-                yield f"data: {json.dumps({'thinking': ev['thinking']})}\n\n"
-            else:
-                usage = ev["usage"]
-                prompt_tokens = ev["prompt_tokens"]
-                completion_tokens = ev["completion_tokens"]
+        iterations = 0
+        fetched_urls = {pg.url for pg in web_pages or []}
+        tool_pages: list = []
+
+        # the bounded observe-decide-act loop: each pass streams normally;
+        # tool calls execute server-side and feed back as tool messages.
+        # after MAX_TOOL_ITERATIONS the final pass runs tool-less, which
+        # forces a plain answer — the loop cannot run away by construction.
+        while True:
+            use_tools = (
+                [FETCH_PAGE_TOOL]
+                if tools_active and iterations < MAX_TOOL_ITERATIONS
+                else None
+            )
+            pending = []
+            async for ev in llm_stream(messages, model=model, think=body.think, tools=use_tools):
+                if "token" in ev:
+                    parts.append(ev["token"])
+                    yield f"data: {json.dumps({'token': ev['token']})}\n\n"
+                elif "thinking" in ev:
+                    yield f"data: {json.dumps({'thinking': ev['thinking']})}\n\n"
+                elif "tool_call" in ev:
+                    pending.append(ev["tool_call"])
+                else:
+                    usage += ev["usage"]
+                    prompt_tokens += ev["prompt_tokens"]
+                    completion_tokens += ev["completion_tokens"]
+            if not pending:
+                break
+            calls = [
+                {"function": {"name": tc.function.name, "arguments": tc.function.arguments}}
+                for tc in pending[:MAX_CALLS_PER_ITER]
+            ]
+            messages.append({"role": "assistant", "content": "", "tool_calls": calls})
+            for call in calls:
+                url = (call["function"]["arguments"] or {}).get("url") or ""
+                if not url.startswith("http"):
+                    result = "error: fetch_page needs an absolute http(s) url"
+                elif url in fetched_urls:
+                    result = "this page was already fetched — answer from the content you have"
+                elif len(tool_pages) >= MAX_TOOL_PAGES:
+                    result = "page budget for this message exhausted — answer from what you have"
+                else:
+                    yield f"data: {json.dumps({'tool_fetch': {'url': url}})}\n\n"
+                    page = await fetch_page(url)
+                    fetched_urls.add(url)
+                    if page.text:
+                        tool_pages.append(page)
+                        result = (
+                            f"[source: {page.url}"
+                            + (f" — {page.title}" if page.title else "")
+                            + f"]\n{page.text}"
+                            + link_digest(page.links)
+                        )
+                    else:
+                        result = f"could not fetch {url}: {page.error} — report this plainly rather than guessing."
+                messages.append({"role": "tool", "name": "fetch_page", "content": result})
+            iterations += 1
+
+        # tool-fetched pages join the evidence record exactly like pasted
+        # ones — embedded for the carryover gate, stored with the exchange
+        if tool_pages:
+            vecs = await asyncio.gather(
+                *(asyncio.to_thread(try_embed, (pg.title or "") + "\n" + pg.text[:600]) for pg in tool_pages)
+            )
+            for pg, vec in zip(tool_pages, vecs):
+                pg.embedding = vec
 
         answer = "".join(parts)
         first = not await Context.exists(chat=chat)
+        all_pages = (web_pages or []) + tool_pages
         all_web_images = [
-            img for pg in (web_pages or []) for img in pg.images
+            img for pg in all_pages for img in pg.images
         ]
         await save_exchange(
             chat, body.query, answer, usage, image_parts, persona=persona,
             web_images=all_web_images or None,
-            web_pages=web_pages,
+            web_pages=all_pages or None,
         )
         if all_web_images:
             yield f"data: {json.dumps({'web_images': all_web_images})}\n\n"

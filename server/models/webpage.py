@@ -17,6 +17,7 @@ class WebPage(Model):
     title = fields.CharField(max_length=500, null=True)
     text = fields.TextField()
     embedding = fields.JSONField(null=True)
+    links = fields.JSONField(null=True)  # the page's nav map — property of the page, not an artifact
 
     class Meta:
         table = "web_page"

@@ -107,6 +107,21 @@ export default function ChatMessage({
             </p>
           </details>
         )}
+        {!isUser &&
+          (msg as { tool_fetches?: { url: string }[] }).tool_fetches && (
+            <div className="flex flex-col gap-0.5">
+              {(msg as { tool_fetches?: { url: string }[] }).tool_fetches!.map(
+                (tf, i) => (
+                  <span
+                    key={i}
+                    className="font-mono text-[10px] text-zinc-400"
+                  >
+                    ⌄ fetched {tf.url}
+                  </span>
+                )
+              )}
+            </div>
+          )}
         {!isUser && msg.web_images && msg.web_images.length > 0 && (
           <div className="flex max-w-[85%] flex-wrap gap-1.5">
             {msg.web_images.map((wi, i) => (

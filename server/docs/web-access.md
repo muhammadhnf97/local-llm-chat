@@ -89,6 +89,37 @@ Automatic recursion is deliberately absent: fetching is trivial but
 *judging which link matters* requires the model in a decision loop —
 that is tool-calling territory, documented in the roadmap conversation.
 
+## The fetch loop — the model can navigate
+
+Since the tool-loop feature, extraction also harvests each page's **nav
+map** (`extract_links` — anchor href+text pairs, internal-first then
+shallow-first so top-level pages like /about and /careers survive the
+cap; measured problem: a busy homepage carries 166 anchors and document
+order buries the nav). The digest rides in the injection after the page
+text — the model cannot fetch a page it does not know exists — and is
+stored on the `web_page` row as a JSON column (a link is a property of
+its page, not an independent artifact).
+
+When web content is in play (fresh paste, or the chat has any stored
+pages), the model is offered a `fetch_page` tool plus an instruction
+message. The endpoint then runs a **bounded observe-decide-act loop**:
+
+- each iteration streams normally; tool calls arrive as whole objects
+  in the stream (measured behavior of Ollama streaming + tools)
+- calls execute server-side with guards: absolute http(s) only, never
+  the same URL twice in a request, at most `MAX_TOOL_PAGES` (4) per
+  message, at most `MAX_CALLS_PER_ITER` (2) parallel
+- hard bound: `MAX_TOOL_ITERATIONS` (3); the final pass runs tool-less,
+  which forces a plain answer — the loop terminates by construction
+- tool-fetched pages join the evidence record exactly like pasted ones:
+  embedded, stored with links, images harvested, carryover-eligible
+
+Verified end to end with the local 4B model: "check the careers"
+resolved /id/careers/ from the nav digest and answered from real
+content. Small-model reliability note: whether the model chooses the
+tool at all is behavioral, not guaranteed — the instruction wording is
+the lever, tune it there if it under- or over-fetches.
+
 ## Memory interaction — deliberately none
 
 Fetched page text never enters the retrieval indexes. Indexing embeds

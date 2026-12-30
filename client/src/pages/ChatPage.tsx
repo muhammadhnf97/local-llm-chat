@@ -255,6 +255,18 @@ export default function ChatPage({
             }
             return copy
           })
+        } else if (data.tool_fetch) {
+          setMessages((m) => {
+            const copy = [...m]
+            const last = copy[copy.length - 1] as typeof copy[number] & {
+              tool_fetches?: { url: string }[]
+            }
+            last.tool_fetches = [
+              ...(last.tool_fetches ?? []),
+              { url: data.tool_fetch.url },
+            ]
+            return copy
+          })
         } else if (data.web_images) {
           setMessages((m) => {
             const copy = [...m]

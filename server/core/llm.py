@@ -29,12 +29,16 @@ async def llm_stream(
     messages: list[dict],
     model: str = MODEL,
     think: bool = False,
+    tools: list | None = None,
 ) -> AsyncIterator[dict]:
-    """Yields {"token": str} / {"thinking": str} chunks, then {"usage": int}."""
+    """Yields {"token"} / {"thinking"} / {"tool_call"} chunks, then {"usage"}.
+    Tool calls arrive as whole objects per chunk in streaming mode (measured):
+    each yielded entry is one complete call — no reassembly needed."""
     client = AsyncClient()
-    async for chunk in await client.chat(
-        model=model, messages=messages, stream=True, **_think_kwargs(think)
-    ):
+    kwargs = {"model": model, "messages": messages, "stream": True, **_think_kwargs(think)}
+    if tools:
+        kwargs["tools"] = tools
+    async for chunk in await client.chat(**kwargs):
         if chunk.get("done"):
             yield {
                 "usage": (chunk.get("prompt_eval_count") or 0)
@@ -50,3 +54,5 @@ async def llm_stream(
         content = msg.get("content")
         if content:
             yield {"token": content}
+        for tc in msg.get("tool_calls") or []:
+            yield {"tool_call": tc}

@@ -25,6 +25,12 @@ MAX_PAGE_CHARS = 4000      # injected cap per page — the token-economics valve
 MAX_IMAGES_PER_PAGE = 20   # content images with alt text — the relevance filter
 MAX_DOWNLOAD_BYTES = 3 * 1024 * 1024  # skip absurd payloads
 MAX_CAPTIONS_PER_PAGE = 30  # figcaption supplement — enough for any real page, noise-proof
+MAX_LINKS_PER_PAGE = 25     # nav digest size — the model's map of where it can go next
+ASSET_RE = re.compile(
+    r"\.(css|js|mjs|woff2?|ttf|eot|png|jpe?g|gif|webp|avif|svg|ico|"
+    r"mp4|webm|mp3|pdf|zip)(\?|#|$)",
+    re.IGNORECASE,
+)
 
 _HEADERS = {
     # a plain browser UA — some hosts serve simplified or blocked pages
@@ -107,6 +113,7 @@ class FetchedPage:
     error: str | None      # why there's no text: http status, timeout, extraction failure
     images: list[dict] = field(default_factory=list)  # {url, alt} — alt-carrying content images
     embedding: list[float] | None = None  # carryover gate input — transient, never sent anywhere
+    links: list[dict] = field(default_factory=list)  # {url, text} — the page's own navigation map
 
 
 def find_urls(text: str) -> list[str]:
@@ -133,6 +140,45 @@ def extract_text(html: str) -> str | None:
         include_comments=False,
         include_tables=True,
     )
+
+
+def extract_links(html: str, base_url: str) -> list[dict]:
+    """The page's navigation map: anchor href + text pairs, for the tool
+    loop. Prose extraction strips header/nav/footer entirely — which is
+    correct for reading but means the model cannot even know which other
+    pages EXIST (measured: dgos.id's /id/careers/ invisible in extraction
+    despite being the site's main nav). This digest is the structural
+    complement: not for reading, for going. Same-host links first — the
+    site map — external references after. Assets, mailto/tel, empty
+    anchors and fragment jumps filtered; deduped by url."""
+    from urllib.parse import urlparse
+
+    host = urlparse(base_url).netloc
+    out = []
+    for m in re.finditer(
+        r"<a\s[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", html, re.S | re.I
+    ):
+        href, anchor_html = m.group(1), m.group(2)
+        if href.startswith(("mailto:", "tel:", "javascript:", "#")):
+            continue
+        url = urljoin(base_url, href.replace("&amp;", "&"))
+        if not url.startswith("http") or ASSET_RE.search(url):
+            continue
+        text = unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", anchor_html))).strip()
+        if not text or len(text) < 2:
+            continue
+        if any(i["url"] == url for i in out):
+            continue
+        depth = len([s for s in urlparse(url).path.split("/") if s])
+        out.append({
+            "url": url, "text": text[:60],
+            "internal": urlparse(url).netloc == host, "depth": depth,
+        })
+    # internals before externals, shallow before deep — top-level nav pages
+    # (about/careers/contact) are what navigation questions target, while a
+    # busy page carries 100+ anchors and document order buries them
+    out.sort(key=lambda i: (not i["internal"], i["depth"]))
+    return [{"url": i["url"], "text": i["text"]} for i in out[:MAX_LINKS_PER_PAGE]]
 
 
 def extract_figcaptions(html: str) -> list[str]:
@@ -217,4 +263,5 @@ async def fetch_page(url: str) -> FetchedPage:
     return FetchedPage(
         url, title, capped, None,
         images=images[:MAX_IMAGES_PER_PAGE],
+        links=extract_links(r.text, str(r.url)),
     )
