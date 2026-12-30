@@ -170,3 +170,35 @@ async def test_carryover_never_duplicates_fresh_fetch(db, monkeypatch):
     )
     assert injected.count("[source: https://x.com") == 1
     assert not any(d.get("carryover") for d in debug["web"])
+
+
+def test_extract_figcaptions_basic():
+    from core.webfetch import extract_figcaptions
+    html = """
+    <figure><img src="a.webp"><figcaption>PT Example Corp</figcaption></figure>
+    <p>other text</p>
+    """
+    assert extract_figcaptions(html) == ["PT Example Corp"]
+
+
+def test_extract_figcaptions_nested_markup_not_glued():
+    """Caption text split across inner spans must stay readable —
+    stripping tags without separators glues words together."""
+    from core.webfetch import extract_figcaptions
+    html = '<figcaption><span>PT Example Corp</span><span>BRAND</span></figcaption>'
+    assert extract_figcaptions(html) == ["PT Example Corp BRAND"]
+
+
+def test_extract_figcaptions_dedupes_marquee_copies():
+    """Logo marquees duplicate items for the scroll illusion — each
+    caption must survive only once."""
+    from core.webfetch import extract_figcaptions
+    html = '<figcaption>Same Name</figcaption>' * 3
+    assert extract_figcaptions(html) == ["Same Name"]
+
+
+def test_extract_figcaptions_skips_empty_and_caps():
+    from core.webfetch import extract_figcaptions, MAX_CAPTIONS_PER_PAGE
+    assert extract_figcaptions('<figcaption><img src=x></figcaption>') == []
+    html = "".join(f"<figcaption>cap {i}</figcaption>" for i in range(40))
+    assert len(extract_figcaptions(html)) == MAX_CAPTIONS_PER_PAGE

@@ -12,6 +12,7 @@ such — an uninformed model hallucinates; an informed one says so."""
 
 import re
 from dataclasses import dataclass, field
+from html import unescape
 from urllib.parse import urljoin
 
 import httpx
@@ -21,8 +22,9 @@ URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
 MAX_URLS_PER_MESSAGE = 3   # more is almost always paste-accident, not intent
 FETCH_TIMEOUT = 10         # seconds per page — slow sites don't deserve the wait
 MAX_PAGE_CHARS = 4000      # injected cap per page — the token-economics valve
-MAX_IMAGES_PER_PAGE = 6    # content images with alt text — the relevance filter
+MAX_IMAGES_PER_PAGE = 20   # content images with alt text — the relevance filter
 MAX_DOWNLOAD_BYTES = 3 * 1024 * 1024  # skip absurd payloads
+MAX_CAPTIONS_PER_PAGE = 30  # figcaption supplement — enough for any real page, noise-proof
 
 _HEADERS = {
     # a plain browser UA — some hosts serve simplified or blocked pages
@@ -63,6 +65,40 @@ def extract_images(xml: str, base_url: str) -> list[dict]:
     return out
 
 
+def extract_figure_pairs(html: str, base_url: str) -> list[dict]:
+    """<figure> blocks pairing an <img> with a non-empty <figcaption> —
+    the semantic HTML pattern for "image plus its meaning". This is the
+    generalized relevance rule: an image is evidence when it carries ANY
+    text, alt OR caption. Logo walls flip the usual semantics — there the
+    image IS the content and the caption is its evidence, with alt
+    deliberately empty (the accessible name lives in the caption), so the
+    alt-only rule was blind to exactly the images that mattered (measured:
+    dgos.id's 21 customer logos, every alt empty, every caption a client
+    name). Scans raw html rather than trafilatura xml because prose
+    extraction drops figure grids entirely — but the figure+figcaption
+    pair is content-shaped by HTML semantics, so the ad hole stays shut:
+    banners are divs, not captioned figures. Caption is returned in the
+    alt field — same display role, no schema change."""
+    out = []
+    for block in re.findall(r"<figure[^>]*>(.*?)</figure>", html, re.S | re.I):
+        img = re.search(r"<img[^>]*?(?:src|data-src)=\"([^\"]+)\"", block)
+        cap = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", block, re.S | re.I)
+        if not img or not cap:
+            continue
+        caption = unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", cap.group(1)))).strip()
+        src = img.group(1).replace("&amp;", "&")
+        if not caption or src.startswith("data:"):
+            continue
+        if re.search(r"\.svg(\.|$)", src):
+            continue  # icons — never content
+        url = urljoin(base_url, src)
+        if not url.startswith("http"):
+            continue
+        if not any(i["url"] == url for i in out):
+            out.append({"url": url, "alt": caption[:200]})
+    return out
+
+
 @dataclass
 class FetchedPage:
     url: str
@@ -97,6 +133,34 @@ def extract_text(html: str) -> str | None:
         include_comments=False,
         include_tables=True,
     )
+
+
+def extract_figcaptions(html: str) -> list[str]:
+    """Text inside <figcaption> elements anywhere in the raw HTML.
+
+    Why this exists: prose extraction only keeps article-shaped text.
+    Real meaning often lives in figure captions instead — client-logo
+    walls, image captions, chart labels — and is dropped wholesale even
+    when it is plain server-rendered text (measured: dgos.id's entire
+    21-customer portfolio, plain visible text, deleted because it sits
+    in a <figure> grid rather than paragraphs). Captions are inherently
+    content-shaped — nav/footers/ads almost never use them — so scanning
+    the raw HTML does not reopen the ad hole that graphic harvesting had
+    to stay inside the content area to avoid.
+
+    Two shape hazards handled here: captions nest markup (a name plus a
+    brand on separate spans) — inner tags must become spaces or words
+    glue together; and marquee widgets duplicate their items for the
+    infinite-scroll illusion — hence dedupe."""
+    caps = []
+    for raw in re.findall(r"<figcaption[^>]*>(.*?)</figcaption>", html, re.S | re.I):
+        txt = re.sub(r"<[^>]+>", " ", raw)
+        txt = unescape(re.sub(r"\s+", " ", txt)).strip()
+        if txt and txt not in caps:
+            caps.append(txt)
+        if len(caps) >= MAX_CAPTIONS_PER_PAGE:
+            break
+    return caps
 
 
 async def fetch_page(url: str) -> FetchedPage:
@@ -134,7 +198,23 @@ async def fetch_page(url: str) -> FetchedPage:
     if m:
         title = re.sub(r"\s+", " ", m.group(1)).strip()[:120]
 
+    capped = text[:MAX_PAGE_CHARS]
+    captions = extract_figcaptions(r.text)
+    if captions:
+        # appended AFTER the prose cap — captions must neither consume the
+        # prose budget nor be cut by it; they are small and self-capped
+        capped += (
+            "\n\n[image captions on this page]\n" + "\n".join(captions)
+        )
+    # two harvest paths, one rule — images with text evidence: alt-carrying
+    # content graphics (article extraction) + captioned figures (raw html)
+    images = extract_images(xml, str(r.url))
+    for pair in extract_figure_pairs(r.text, str(r.url)):
+        if not any(i["url"] == pair["url"] for i in images):
+            images.append(pair)
+        if len(images) >= MAX_IMAGES_PER_PAGE:
+            break
     return FetchedPage(
-        url, title, text[:MAX_PAGE_CHARS], None,
-        images=extract_images(xml, str(r.url)),
+        url, title, capped, None,
+        images=images[:MAX_IMAGES_PER_PAGE],
     )
