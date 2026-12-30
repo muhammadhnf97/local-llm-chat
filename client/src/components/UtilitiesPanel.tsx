@@ -6,11 +6,13 @@ const card = 'rounded-xl bg-zinc-50/80 p-3 ring-1 ring-zinc-200/70'
 export default function UtilitiesPanel({
   chat,
   images,
+  links = [],
   onImageClick,
   onNavigate,
 }: {
   chat: ChatDetail | null
   images: string[]
+  links?: string[]
   onImageClick: (src: string) => void
   onNavigate?: () => void
 }) {
@@ -20,6 +22,29 @@ export default function UtilitiesPanel({
       {hasSegments && (
         <div className={`${card} max-h-96 shrink-0 overflow-hidden`}>
           <TopicsCard chat={chat} onNavigate={onNavigate} />
+        </div>
+      )}
+      {links.length > 0 && (
+        <div
+          className={`${card} flex max-h-96 shrink-0 flex-col gap-2 overflow-y-auto`}
+        >
+          <h4 className="px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            Links
+          </h4>
+          <div className="flex flex-col gap-1 px-1 pb-1">
+            {links.map((url, i) => (
+              <a
+                key={i}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={url}
+                className="break-all font-mono text-[11px] leading-snug text-teal-deep hover:underline"
+              >
+                {url}
+              </a>
+            ))}
+          </div>
         </div>
       )}
       {images.length > 0 && (

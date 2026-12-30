@@ -162,9 +162,17 @@ export default function ChatPage({
       ])
     ),
   ]
+  const chatUrls = [
+    ...new Set(
+      messages
+        .filter((m) => m.role === 'user')
+        .flatMap((m) => m.content.match(/https?:\/\/[^\s<>"')\]]+/g) ?? [])
+        .map((u) => u.replace(/[.,;:!?…]+$/, ''))
+    ),
+  ]
   const hasMedia = chatImages.length > 0
   const hasSegments = (chat?.segments.length ?? 0) > 0
-  const hasUtilities = hasMedia || hasSegments
+  const hasUtilities = hasMedia || hasSegments || chatUrls.length > 0
 
   function addImageFiles(files: FileList | File[]) {
     for (const f of Array.from(files)) {
@@ -388,6 +396,7 @@ export default function ChatPage({
               <UtilitiesPanel
                 chat={chat}
                 images={chatImages}
+                links={chatUrls}
                 onImageClick={setLightbox}
               />
             </aside>
@@ -545,6 +554,7 @@ export default function ChatPage({
             <UtilitiesPanel
               chat={chat}
               images={chatImages}
+              links={chatUrls}
               onImageClick={setLightbox}
               onNavigate={() => setUtilsOpen(false)}
             />
