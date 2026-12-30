@@ -108,20 +108,27 @@ export default function ChatMessage({
           </details>
         )}
         {!isUser && msg.web_images && msg.web_images.length > 0 && (
-          <div className="flex max-w-[80%] flex-wrap gap-2">
+          <div className="flex max-w-[85%] flex-wrap gap-1.5">
             {msg.web_images.map((wi, i) => (
-              <img
+              <div
                 key={i}
-                src={wi.url}
-                alt={wi.alt}
-                title={wi.alt}
-                loading="lazy"
-                onClick={() => onImageClick(wi.url)}
-                onError={(e) => {
-                  ;(e.target as HTMLImageElement).style.display = 'none'
-                }}
-                className="h-24 cursor-zoom-in rounded-lg border border-zinc-200 object-cover"
-              />
+                className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 py-1 pl-1 pr-2.5"
+              >
+                <img
+                  src={wi.url}
+                  alt={wi.alt}
+                  title={wi.alt}
+                  loading="lazy"
+                  onClick={() => onImageClick(wi.url)}
+                  onError={(e) => {
+                    ;(e.target as HTMLImageElement).style.display = 'none'
+                  }}
+                  className="h-8 max-w-16 cursor-zoom-in rounded border border-zinc-100 bg-white object-contain p-0.5"
+                />
+                <span className="max-w-36 text-[11px] leading-tight text-zinc-600">
+                  {wi.alt}
+                </span>
+              </div>
             ))}
           </div>
         )}
