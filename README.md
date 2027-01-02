@@ -38,6 +38,23 @@ scores that caused it.
 - **Graceful degradation** — no embedding model means no retrieval,
   not no chat; memory features fail soft, conversation never does
 
+**Web access** (see `server/docs/web-access.md`)
+- **Page understanding** — paste a URL: fetched, prose-extracted, capped,
+  injected. Fetch failures reach the model *as failures* — an uninformed
+  model hallucinates, an informed one says so
+- **The fetch loop** — pages carry a digest of their own links, and the
+  model gets a bounded `fetch_page` tool: max 3 iterations, 4 pages per
+  message, never the same URL twice, final pass forced tool-less. Ask
+  "check the careers" about a company site and it navigates there itself
+  — on a local 4B model, every hop visible in the UI
+- **Evidence images** — content images carrying alt text *or* figcaptions
+  render as captioned chips under the answer; ads don't use semantic
+  HTML, so the noise stays out
+- **Carryover** — fetched pages persist across follow-ups: recent ones
+  ride free, older ones gated by measured cosine similarity (0.40 —
+  calibrated on real conversations, documented in the manual); re-pasting
+  the URL is the manual refresh
+
 **Model management** (see `server/docs/model-management.md`)
 - **Registry search & install** — search the whole Ollama registry
   (official, experimental, community) with real download sizes and
@@ -82,13 +99,15 @@ server/                   # FastAPI backend — see server/docs/ for the full ma
 │   ├── rag.py            # vector index (sqlite-vec)
 │   ├── search.py         # BM25 keyword index
 │   ├── images.py         # upload validation + storage
-│   ├── llm.py            # ollama chat transport
+│   ├── llm.py            # ollama chat transport (streaming, tools)
+│   ├── webfetch.py       # page fetch/extraction — prose, captions, links
 │   └── embed.py          # nomic-embed-text client
 ├── models/               # Tortoise ORM: chat, context, segment,
-│                         # persona, llm_model, image, setting
+│                         # persona, llm_model, image, setting,
+│                         # web_page, web_image
 ├── schema/               # pydantic request/response shapes
 ├── database/             # paths, Tortoise registration, vec0 init
-├── tests/                # pytest — 35 tests, in-memory, LLM mocked
+├── tests/                # pytest — 52 tests, in-memory, LLM mocked
 └── docs/                 # the backend manual — read this first
 
 client/                   # React frontend
@@ -153,6 +172,6 @@ pnpm run openapi    # fetches localhost:8888/openapi.json → src/client/
 
 ```bash
 cd server
-uv run pytest       # 35 tests — memory pipeline, personas, stream
-                    # endpoint end-to-end, model lifecycle
+uv run pytest       # 52 tests — memory pipeline, personas, stream
+                    # endpoint end-to-end incl. the tool loop, model lifecycle
 ```
